@@ -1,6 +1,6 @@
 # State — PhotoCraft Agent
 
-**Milestone:** runnable Windows alpha on the real-origin development branch. P0 native gate passed independently in Codex CLI and Antigravity CLI; P1 inventory and P2–P5 subsets implemented. The editor now gates 57 commands; see [feature checklist](FEATURE_TODO.md). Not a full coverage or production release.
+**Milestone:** runnable Windows alpha on the real-origin development branch. P0 native gate passed independently in Codex CLI and Antigravity CLI; P1 inventory and P2–P5 subsets implemented. The editor now gates 63 commands; see [feature checklist](FEATURE_TODO.md). Not a full coverage or production release.
 
 | Phase | Current evidence | Next |
 |---|---|---|
@@ -14,6 +14,8 @@
 The incoming working tree contained eight untracked Python files and a reconstructed local snapshot. Its file tree matched the genuine upstream project `origin/main` at `b1f784ed5003642475fed73c09d637b549e6c80e`. Development branched from that commit without replacing the old local main or discarding its untracked work. No force push.
 
 Agent assignments and integration graph: [docs/agent-tasks.md](docs/agent-tasks.md). Live test evidence: [docs/test-report.md](docs/test-report.md). Git commit history remains the authoritative commit ledger (run `git log --oneline develop`).
+
+**2026-12-15** · [7de283f](https://github.com/MoriatyLi/photocraft-agent/commit/7de283f924df111e89be98ea324b32f2f88c5dd8) passed five extension cases on the pinned engine. See [scope and validation](docs/extension.md). Remaining gates: RAW-01, IO-01, AUTO-01, SESSION-01, DESK-01, PERF-01, REL-01 and COV-01. The original CR3 reader returned a warning about JPEG substitution. Do not report this as RAW.
 
 **Resume:** Read this file and compare `git status -sb` and `git log` against the remote development branch. Use [README](README.md) to rerun the pinned tests. Local session `checkpoints/index.json` is advisory metadata, not authentication; verify project hash from a trusted record before restoring a known native copy as a new editor session. Never auto-replay uncertain writes or assume the desktop application has released a handoff file.
 
