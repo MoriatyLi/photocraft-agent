@@ -15,6 +15,8 @@ from masks import planes, mask_native_region
 from probe import sample
 from stdio import Rejected, serve
 
+import auto_exposure
+import interchange
 import camera_raw
 import effective_masks
 import discovery
@@ -106,7 +108,7 @@ def definitions():
         observe_tool("analyze_image", "Compute per-channel histograms and clipping on decoded current PNG pixels.", view),
         observe_tool("compare_last_edit", "Compare actual pixels of the current render to its last observed predecessor.", view),
         observe_tool("list_history", "Return engine history for the current revision.", view),
-        observe_tool("export_document", "Write a new PNG or native Pcraft inside the private output folder; never overwrite.", view | {"name": {"type": "string"}}),
+        observe_tool("export_document", "Write a new PNG, pilot PSD or native Pcraft inside the private output folder; never overwrite.", view | {"name": {"type": "string"}}),
         {"name": "inspect_document", "description": "Read current state and actual PNGs; large renders may be labeled proxies. "
          "Raw mask overlays mark low coverage in red; not an effective-render mask.",
          "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
@@ -114,7 +116,7 @@ def definitions():
          "from the last observation and a fresh request id. " + json.dumps(ACTIONS),
          "inputSchema": {"type": "object", "properties": fields, "required": list(fields),
                          "additionalProperties": False}},
-    ] + discovery.definitions() + workflow.definitions()
+    ] + [auto_exposure.definition()] + discovery.definitions() + workflow.definitions()
 
 
 def require(ok, msg="Invalid command parameters"):
@@ -258,16 +260,21 @@ class Editor:
         self.observed_snapshot_sha = None
         self.observed_masks = []
         self.blocked = True
+        self.raw_development = None
         if source is None:
             dest = engine.src / f"source-{self.document}.png"
             sample(dest)
         else:
             source = Path(source)
             require(source.is_file() and source.stat().st_size <= 180_000_000,
-                    "Use a local PNG, JPEG, or native Pcraft file no larger than 180 MB")
-            if source.suffix.casefold() == ".pcraft":
+                    "Use a local PNG, JPEG, PSD, supported RAW or native Pcraft file no larger than 180 MB")
+            if source.suffix.casefold() in interchange.RAW:
+                decoded = engine.src / f"decoded-{self.document}.png"
+                self.raw_development = interchange.develop(source,decoded)
+                source = decoded
+            if source.suffix.casefold() in (".pcraft",".psd"):
                 # Only explicit operator CLI startup accepts files, never MCP request paths.
-                ext = "pcraft"
+                ext = source.suffix.casefold()[1:]
             else:
                 with Image.open(source, formats=["PNG", "JPEG"]) as im:
                     require(im.mode == "RGB" and im.width * im.height <= vision.MAX_EXPORT_PIXELS
@@ -352,6 +359,8 @@ class Editor:
                 "change_coordinates": "rendered frame, top-left"}
         for key in ("width", "height", "mode", "depth", "layers", "selectionBounds", "history"):
             info[key] = state[key]
+        if self.raw_development is not None:
+            info["raw_development"] = self.raw_development
         self.previous = current
         self.observed_revision = state["revision"]
         self.observed_document_size = size
@@ -418,16 +427,21 @@ class Editor:
         require(type(args["revision"]) is int and args["revision"] == state["revision"]
                 == self.observed_revision, "Stale revision")
         name = args["name"]
-        require(isinstance(name, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.(png|pcraft)", name),
-                "Use a short filename ending in .png or .pcraft; no directories")
+        require(isinstance(name, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.(png|pcraft|psd)", name),
+                "Use a short filename ending in .png, .psd or .pcraft; no directories")
         dest = self.engine.dst / name
         require(not dest.exists() and not dest.is_symlink(), "Export already exists")
-        tmp = self.engine.dst / f"export-{secrets.token_hex(12)}.png"
+        tmp = self.engine.dst / f"export-{secrets.token_hex(12)}{dest.suffix}"
         try:
             warnings = []
-            if dest.suffix == ".png":
+            if dest.suffix in (".png",".psd"):
+                if dest.suffix == ".psd":
+                    interchange.signature(state["layers"])
                 out = self.engine.call("doc.save", path=tmp.name)
                 warnings = out["warnings"]
+                if dest.suffix == ".psd":
+                    require(not warnings, "PSD writer reported loss, retain Pcraft")
+                    warnings = [interchange.verify_psd(self.engine.cli,tmp,state)]
                 src = tmp
             else:
                 src = self.engine.dst / self.engine_path
@@ -459,6 +473,8 @@ class Editor:
         return result
 
     def _call(self, name, args):
+        if name == auto_exposure.TOOL:
+            return auto_exposure.run(self,args)
         if name == "export_document":
             return self.export(args)
         if name in workflow.NAMES:
