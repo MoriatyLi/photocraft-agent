@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1 retouch and selection • 2026-12-14
+
+- Add native clone stamp, healing brush and three spot-healing modes on a protected working layer; preserve the original base.
+- Add color/tonal ranges, full-canvas/elliptical selections and explicit selection composition.
+- Read native smart-filter mask blend coverage and operate its enable/delete controls. Add bounded polygon vector-mask editing.
+
 ## 0.1 expansion • 2026-12-14
 
 - Add native isolated pixel/vector mask coverage (density, feather, invert/disable), separate from original pixels and final compositing.

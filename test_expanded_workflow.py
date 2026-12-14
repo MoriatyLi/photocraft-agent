@@ -89,3 +89,30 @@ class ExpandedWorkflow(unittest.TestCase):
         self.assertEqual(self.editor.state(),state)
         with self.assertRaises(Rejected):
             self.editor.call("inspect_effective_mask",{**args,"revision":args["revision"]-1})
+
+
+    def test_effective_smart_filter_mask_can_be_read_disabled_and_restored(self):
+        self.edit("layer.smartObjects.convertToSmartObject")
+        self.edit("select.rect",x=28,y=31,width=75,height=63,antiAlias=False)
+        self.edit("filter.blur.gaussianBlur",radius=3)
+        def read_coverage():
+            args={**self.revision(),"x":0,"y":0,"width":130,"height":130,"layer":self.info["layer"]}
+            state=self.editor.state()
+            reply,frames=unpack(self.editor.call("inspect_effective_filter_mask",args))
+            self.assertEqual(reply["revision"],args["revision"])
+            with Image.open(io.BytesIO(b64decode(frames[0]["data"]))) as im:
+                result=im.getpixel((60,60)),im.getpixel((10,10))
+            self.assertEqual(state,self.editor.state())
+            return result
+        self.assertEqual(read_coverage(),(255,0))
+        self.edit("layer.smartFilter.disableFilterMask",enabled=False)
+        self.assertEqual(read_coverage(),(255,255))
+        with self.assertRaises(Rejected):
+            self.edit("layer.smartFilter.disableFilterMask",enabled=False)
+        self.edit("edit.undo")
+        self.assertEqual(read_coverage(),(255,0))
+        self.edit("layer.smartFilter.deleteFilterMask")
+        with self.assertRaises(Rejected):
+            read_coverage()
+        self.edit("edit.undo")
+        self.assertEqual(read_coverage(),(255,0))

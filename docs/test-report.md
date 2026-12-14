@@ -47,4 +47,11 @@ BRUSH01: a real engine stroke changed pixels. A 100% pressure stroke was broader
 - GEOMETRY01: native dimensions, quadrant/pixel transforms, resize modes, nested-layer limits, deliberate keep-pixels crop/reopen and layer property operations were verified. Post-resize comparison rejects a preceding different document size; a cropped editable source must not be used as a redaction.
 - MASK02: separate native engine matches combined pixel/vector render alpha byte for byte at 8-bit precision (density, feather, invert and disabled states). Independent tests cover original-content alpha, adjustment layers, large exact-size crops, read-only identity/revision and invalid targets. Effective coverage is not final composite or effective smart-filter coverage.
 
-Final integrated suite: **66/66 passed** against real CLI and static pinned audit when the documented environment paths were populated.
+## Retouch and selection batch
+
+- RETOUCH01: native clone stamp, healing brush and three spot-healing modes changed decoded pixels only within the selected region. Source hash and protected base remained intact; undo restored exact pixels. Tested duplicate working layer, duplicate/stale requests, reopen and brush parameters.
+- SELECT01: native ellipse/intersection, RGB sample and sampled point, highlight selection, select-all and invalid parameters; compare the actual grayscale selection pixels. Color Range replacement is scoped by an existing selection in 0.10.0.
+- FILTERMASK01: native smart-filter-stack mask strength matches a dedicated rendered oracle at the output precision. Tests include disabled/removed state, undo, inverted selection, density, a 2160px-wide native crop, and unchanged live state. The pinned engine ignores filter-mask feather metadata; the API does not expose a setter that the engine lacks.
+- VECTOR01: native single-polygon vector masks, explicit activation and density/feather, combined pixel+vector coverage, path and lock safeguards, exact revision controls, undo and re-open. Complex paths and group/adjustment targets remain unsupported.
+
+Final integrated suite: **86/86 passed** against real CLI and static pinned audit when the documented environment paths were populated.

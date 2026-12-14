@@ -20,8 +20,8 @@ py -3 -B -m unittest discover -v
 ## 范围
 
 - Codex 和 Antigravity CLI 的原生 MCP 盲测分别通过 3/3；Antigravity 桌面版尚未单独验收。
-- 适配器现在开放 44 个受控编辑命令，包括选区、图层、画布裁剪/缩放/旋转、原生压感笔刷、智能对象、曲线及智能滤镜。七类新增调整层可回改；Camera Raw 已对外约束 49 个公开字段，已验证各主要功能组。
-- 查到引擎命令**不等于**能从编辑入口安全执行。可分别读取原始蒙版和由原生引擎求得的单层蒙版覆盖度；最终合成、智能滤镜蒙版效果和高级工具仍需更多验证，见 [能力审计](docs/capability-audit.md)、[覆盖表](docs/coverage.csv) 和 [已知限制](docs/known-issues.md)。
+- 适配器现在开放 53 个受控编辑命令，包括色彩范围与组合选区、图层、裁剪/缩放/旋转、压感笔刷、局部修复、矢量蒙版、曲线和智能滤镜。七类新增调整层可回改；Camera Raw 已对外约束 49 个公开字段，已验证各主要功能组。
+- 查到引擎命令**不等于**能从编辑入口安全执行。可分别读取原始蒙版和由原生引擎求得的单层蒙版覆盖度；另可读智能滤镜栈的实际蒙版混合权重；最终合成及高级工具仍需更多验证，见 [能力审计](docs/capability-audit.md)、[覆盖表](docs/coverage.csv) 和 [已知限制](docs/known-issues.md)。
 - 原片、工程、测试图和调试日志留在 `.gitignore` 中的本地目录；切勿仅凭部署在本机，就默认外部模型不会接收到预览。
 
-其他入口：[任务状态](TASK_STATE.md) · [架构](ARCHITECTURE.md) · [路线图](ROADMAP.md) · [正式验收](docs/acceptance.md)。
+其他入口：[任务状态](TASK_STATE.md) · [架构](ARCHITECTURE.md) · [路线图](ROADMAP.md) · [功能拓展待办](FEATURE_TODO.md) · [正式验收](docs/acceptance.md)。

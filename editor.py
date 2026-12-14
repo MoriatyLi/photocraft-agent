@@ -22,6 +22,9 @@ import geometry_tools
 import tonal
 import vision
 import monitor
+import selection_tools
+import retouch
+import vector_tools
 import workflow
 
 CURVES = "layer.newAdjustmentLayer.curves"
@@ -31,6 +34,8 @@ RAW = "filter.cameraRaw"
 UPDATE = "layer.smartFilter.setParams"
 TOGGLE = "layer.smartFilter.setVisible"
 MOVE_FILTER = "layer.smartFilter.move"
+FILTER_MASK_STATE = "layer.smartFilter.disableFilterMask"
+FILTER_MASK_REMOVE = "layer.smartFilter.deleteFilterMask"
 RECT = "select.rect"
 LASSO = "select.lasso"
 SKY = "select.sky"
@@ -46,7 +51,9 @@ SELECTION_SHAPE = {"select.modify.expand", "select.modify.contract", "select.mod
 ACTIONS = {
     **tonal.ACTIONS,
     **geometry_tools.ACTIONS,
-    RECT: "x,y,width,height integer pixels, optional feather 0..64 px",
+    **selection_tools.ACTIONS,
+    **retouch.ACTIONS,
+    **vector_tools.ACTIONS,
     LASSO: "3..256 document-coordinate pairs; optional mode, feather 0..64 px, antiAlias boolean",
     SKY: "native sky selection; optional threshold and softness 0..100, mode and sampleAllLayers",
     DUPLICATE: "optional name; duplicate selected layer inside the same document",
@@ -67,6 +74,8 @@ ACTIONS = {
     UPDATE: "index and radius (Gaussian) or Camera Raw parameters; nested Camera Raw groups replace that complete group",
     TOGGLE: "index and visible boolean",
     MOVE_FILTER: "index and to, zero-based existing filter slots; index and to must differ",
+    FILTER_MASK_STATE: "enabled: boolean, explicitly changes the existing smart-filter mask on the current Smart Object",
+    FILTER_MASK_REMOVE: "no parameters; remove current Smart Object's smart-filter mask, with native undo",
     "edit.undo": "no parameters",
 }
 
@@ -87,6 +96,7 @@ def definitions():
         observe_tool("inspect_region", "Return a native-resolution PNG crop from the current rendered revision.", view | region),
         observe_tool("inspect_mask", "Return a native-resolution raw U8 mask crop, not effective render coverage.", view | region | {"label": {"type": "string"}}),
         observe_tool("inspect_effective_mask", "Return layer mask coverage rendered by a separate native engine; excludes ancestors, filters, opacity and layer pixels.", view | region | {"layer": {"type": "integer"}}),
+        observe_tool("inspect_effective_filter_mask", "Return 8-bit smart-filter-mask blend coverage, not the rendered filter result. This engine uses density but ignores the mask feather flag.", view | region | {"layer": {"type": "integer"}}),
         observe_tool("analyze_image", "Compute per-channel histograms and clipping on decoded current PNG pixels.", view),
         observe_tool("compare_last_edit", "Compare actual pixels of the current render to its last observed predecessor.", view),
         observe_tool("list_history", "Return engine history for the current revision.", view),
@@ -106,19 +116,19 @@ def require(ok, msg="Invalid command parameters"):
         raise Rejected(msg)
 
 
-def parameters(command, p, state, active):
+def parameters(command, p, state, active, snapshot=None):
     require(isinstance(p, dict) and command in ACTIONS)
     if command in tonal.ACTIONS:
         return tonal.parameters(command, p, state, active)
     if command in geometry_tools.ACTIONS:
         return geometry_tools.parameters(command, p, state, active)
-    if command == RECT:
-        require({"x", "y", "width", "height"} <= p.keys() <= {"x", "y", "width", "height", "feather"})
-        require(all(type(x) is int for x in p.values()))
-        for pos, length in (("x", "width"), ("y", "height")):
-            require(0 <= p[pos] < p[pos] + p[length] <= state[length])
-        require(0 <= p.get("feather", 0) <= 64)
-    elif command == LASSO:
+    if command in vector_tools.ACTIONS:
+        return vector_tools.parameters(command, p, state, active, snapshot)
+    if command in retouch.ACTIONS:
+        return retouch.parameters(command, p, state, active)
+    if command in selection_tools.ACTIONS:
+        return selection_tools.parameters(command, p, state)
+    if command == LASSO:
         require({"points"} <= p.keys() <= {"points", "mode", "feather", "antiAlias"})
         pts, feather = p["points"], p.get("feather", 0)
         require(isinstance(pts, list) and 3 <= len(pts) <= 256)
@@ -231,6 +241,7 @@ class Editor:
         self.seen = {}
         self.previous = self.last = self.observed_revision = self.last_diff = None
         self.observed_document_size = None
+        self.observed_masks = []
         self.blocked = True
         if source is None:
             dest = engine.src / f"source-{self.document}.png"
@@ -327,13 +338,14 @@ class Editor:
         self.previous = current
         self.observed_revision = state["revision"]
         self.observed_document_size = size
+        self.observed_masks = mask_info
         self.last_diff = diff
         self.blocked = False
         return {"content": [{"type": "text", "text": json.dumps(info)}, *frames]}
 
     def view(self, name, args):
-        region = ("x", "y", "width", "height") if name in ("inspect_region","inspect_mask","inspect_effective_mask") else ()
-        extra = {"label"} if name == "inspect_mask" else {"layer"} if name == "inspect_effective_mask" else set()
+        region = ("x", "y", "width", "height") if name in ("inspect_region","inspect_mask","inspect_effective_mask","inspect_effective_filter_mask") else ()
+        extra = {"label"} if name == "inspect_mask" else {"layer"} if name in ("inspect_effective_mask","inspect_effective_filter_mask") else set()
         require(isinstance(args, dict) and args.keys() == {"document", "revision", *region} | extra)
         require(args["document"] == self.document, "Wrong document")
         state = self.state()
@@ -359,9 +371,11 @@ class Editor:
                                                  *(args[k] for k in region)))
                 data = {"label": label, "xywh": [args[k] for k in region],
                         "representation": "raw_u8", "effective_mask": "not_observed"}
-            elif name == "inspect_effective_mask":
+            elif name in ("inspect_effective_mask","inspect_effective_filter_mask"):
                 require(type(args["layer"]) is int and args["layer"] > 0, "Invalid mask layer")
-                data, frame = effective_masks.effective_mask_region(
+                read_mask = (effective_masks.effective_filter_mask_region
+                             if name == "inspect_effective_filter_mask" else effective_masks.effective_mask_region)
+                data, frame = read_mask(
                     self.engine.cli, self.engine.dst / self.engine_path, state, args["layer"],
                     *(args[k] for k in region))
                 require(self.state() == state, "Document changed while inspecting mask")
@@ -433,7 +447,7 @@ class Editor:
             return self.workflow.call(self, name, args)
         if name in discovery.NAMES:
             return discovery.call(self.engine, name, args, ACTIONS)
-        if name in ("inspect_region", "inspect_mask", "inspect_effective_mask", "analyze_image", "compare_last_edit", "list_history"):
+        if name in ("inspect_region", "inspect_mask", "inspect_effective_mask", "inspect_effective_filter_mask", "analyze_image", "compare_last_edit", "list_history"):
             return self.view(name, args)
         if name == "inspect_document" and args == {}:
             require(not self.workflow.paused, "Editor paused; resume the session before observing")
@@ -457,7 +471,21 @@ class Editor:
                 and args["layer"] == state["activeLayer"], "Wrong target layer")
         layer = next(l for l in state["layers"] if l["id"] == args["layer"])
         command = args["command"]
-        params = parameters(command, args["params"], state, layer)
+        if command in (FILTER_MASK_STATE, FILTER_MASK_REMOVE):
+            entry = next((m for m in self.observed_masks if m["kind"] == "smart_filter"
+                          and m.get("layer") == args["layer"]), None)
+            require(layer["kind"] == "Smart Object" and self.observed_revision == state["revision"]
+                    and entry is not None, "Active Smart Object has no observed filter mask")
+            p = args["params"]
+            require(isinstance(p, dict))
+            if command == FILTER_MASK_STATE:
+                require(p.keys() == {"enabled"} and type(p["enabled"]) is bool
+                        and p["enabled"] != entry["enabled"], "Supply a different explicit enabled state")
+            else:
+                require(not p, "Remove takes no parameters")
+            params = dict(p)
+        else:
+            params = parameters(command, args["params"], state, layer, snapshot=self.engine.dst / self.engine_path)
         catalog = {row["id"]: row for row in self.engine.call("engine.commands")}
         require(command in catalog and catalog[command]["enabled"], "Command disabled in current state")
         self.seen[request] = args
