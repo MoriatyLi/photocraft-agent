@@ -59,7 +59,7 @@ flowchart TD
 ```powershell
 $inputRoot = (New-Item -ItemType Directory -Force -Path .\local\input).FullName
 $outputRoot = (New-Item -ItemType Directory -Force -Path .\local\output).FullName
-photocraft-cli mcp --headless --automation-read-root "$inputRoot" --automation-write-root "$outputRoot"
+photocraft-cli mcp --automation-read-root "$inputRoot" --automation-write-root "$outputRoot"
 ```
 
 上述命令用于准备目录和检查原生 stdio 服务启动。正式测试由 MCP 客户端启动子进程，配置中填入展开后的绝对路径。首次用合成图，真实照片只在明确接收预览的客户端范围后使用。

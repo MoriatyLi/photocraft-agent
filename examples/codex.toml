@@ -1,0 +1,12 @@
+# Example only: substitute executable and checkout paths. Keep file scope local.
+[mcp_servers.photocraft_probe]
+command = 'C:\path\to\python.exe'
+args = ['C:\path\to\photocraft-agent\probe.py', 'D:\photocraft-cli.exe']
+startup_timeout_sec = 30
+tool_timeout_sec = 90
+
+[mcp_servers.photocraft_agent]
+command = 'C:\path\to\python.exe'
+args = ['C:\path\to\photocraft-agent\editor.py', 'D:\photocraft-cli.exe']
+startup_timeout_sec = 30
+tool_timeout_sec = 90

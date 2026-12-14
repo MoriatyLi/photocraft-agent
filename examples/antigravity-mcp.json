@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "photocraft_probe": {
+      "command": "C:\\path\\to\\python.exe",
+      "args": [
+        "C:\\path\\to\\photocraft-agent\\probe.py",
+        "D:\\photocraft-cli.exe"
+      ]
+    },
+    "photocraft_agent": {
+      "command": "C:\\path\\to\\python.exe",
+      "args": [
+        "C:\\path\\to\\photocraft-agent\\editor.py",
+        "D:\\photocraft-cli.exe"
+      ]
+    }
+  }
+}
