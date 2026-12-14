@@ -34,3 +34,9 @@ py -3 -m unittest -v test_discovery test_capability_registry
 | 工程交接 | 文件打开/保存可通过 doc.open、doc.save，不应仅凭菜单 ID 未匹配判缺失 | 暂停、排空、另存、桌面人工修改、重载、旧版本拒绝需独立验证 |
 
 上述 Rust 位置默认为上游 crates/engine/src/，algo 和 automation 指 crates 下对应目录。引擎状态字段定义见 commands.rs:139–150；lib.rs:728–748 说明带 target 参数的实际启用条件可与默认上下文不同。UI 反查入口为 crates/ui-egui/src/menus.rs:887–902、menu_catalog.rs、filter_dialog.rs:51 和 camera_raw_ui.rs:127。当前索引不等同于完整对话框、面板和插件验证；状态未覆盖文字、视频、多图层、多文档、32 位和特殊颜色模式等条件。
+
+## 2026-12-15 菜单路由复核
+
+[逐项表](menu-routes.csv) 以固定提交的 menu_catalog.rs 行号保留重复项。632 行中，488 行按引擎 ID、25 行按 shell_commands.rs 对应。其余 119 行按 menus.rs 的 is_live、别名、工作区、校样预设及各面板的 handles 分派核对。14 行 Type、44 行 View、61 行 Window 均有界面路由。仅 GUI 表示当前适配器没有直接接受这个菜单 ID，部分菜单可在上游间接调用其他命令。例如 view.proofSetup.monitorRgb 走 view.proofSetup 的 srgb 参数。
+
+“受限”表示 ACTIONS 有入口但带参数和目标限制。“未支持”仅指当前编辑适配器没有放行。另见 [按用例验证的子集](extension.md)。运行 python test_inventory.py 对照固定引擎，生成 local/command-status.json，检查 918 个唯一 ID 与菜单是否漂移。菜单静态分类已核对，仍需在固定引擎上实际运行新增的一致性检查。

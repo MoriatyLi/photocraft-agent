@@ -26,7 +26,7 @@ _NOTE = ("Engine metadata describes the current state, not execution evidence. "
 def definitions():
     def spec(name, description, fields, required):
         return {"name": name, "description": description,
-                "inputSchema": {"type": "object", "properties": fields, "required": required,
+                "inputSchema": {"type": "object", "properties": dict(fields), "required": list(required),
                                 "additionalProperties": False},
                 "annotations": {"readOnlyHint": True, "openWorldHint": False}}
     return [
@@ -60,7 +60,8 @@ def _matches(row, terms):
 def _summary(row, allowed):
     return {"command": row["id"], "label": row.get("label"), "menu": row.get("menu", []),
             "enabled": row["enabled"], "disabled_reason": row.get("disabledReason"),
-            "wrapped": row["id"] in allowed}
+            "wrapped": row["id"] in allowed,
+            "adapter_status": "limited" if row["id"] in allowed else "unsupported"}
 
 
 def call(engine, name, args, allowed):
