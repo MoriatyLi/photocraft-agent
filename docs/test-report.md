@@ -12,7 +12,15 @@ Pinned executable: PhotoCraft CLI 0.10.0 (`8407d9ccb125af52944fca9d228383459f94a
 | 2 | TL / magenta | bdaa5f9aca06 | e048c22da261 |
 | 3 | TL / green | 7ede18637a9b | e048c22da261 |
 
-Antigravity Desktop 2.40.0: installed, no equivalent headless CLI found locally, not connected for an independently witnessed three-round model test. No validation is borrowed from Codex.
+**Antigravity CLI V02 independently passed**, 2026-12-14, Windows, native `agy` 1.5.30 with Gemini 4 Neon (Medium). An isolated workspace used only the synthetic probe. The CLI stream recorded exactly three `next_pair` and three `answer` calls, all completed; no other tools were called. The probe emitted two real PNG blocks per pair and one restored PNG per answer. An independent pixel oracle validated each answer, and the probe verified layers, history, selection, source integrity, and exact restored RGBA pixels. Scoped permissions and the global configuration were not changed; only temporary session settings were used.
+
+| Round | Model answer | Edited pixel SHA-256 prefix | Restored pixel SHA-256 prefix |
+|---|---|---|---|
+| 1 | BR / red | 24b7176ab1f0 | 379bfdaf1063 |
+| 2 | BL / red | b17f9a59b3ec | 379bfdaf1063 |
+| 3 | TL / yellow | d0519bbfc6bc | 379bfdaf1063 |
+
+An earlier dry run with Neon High identified the first image pair correctly but sent invalid key names to `answer`; it is **not** counted toward 3/3. The reproduction prompt now names the wire keys exactly. This is CLI acceptance, not desktop UI acceptance.
 
 ## Core, data and images
 

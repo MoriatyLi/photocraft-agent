@@ -1,6 +1,6 @@
 # Development and release gates
 
-- **P0:** Codex native gate met, Antigravity remains separate. Exercise its installed desktop MCP connection with the synthetic probe and actual model; don't inherit Codex's result.
+- **P0:** Codex CLI and Antigravity CLI independently passed native V02. The Antigravity desktop UI, editor and remote agents remain untested.
 - **P1:** Use the pinned runtime and Rust source index. Resolve the 119 unmatched menu rows and non-menu tool options; prove parameter bounds/effects independently. Keep unavailable options in the denominator until classified.
 - **P2/P3:** Curated editing and observation are operational. Add advanced brush dynamics, full Camera Raw UI features, vector/effective masks, alternate color/depth and more than one document only after real-engine evidence.
 - **P4:** Checkpoint, branch and pause/round-trip are operational under one process. Next: desktop-side handoff test, persistent branch/request ledger, durable auto-recovery, tested automated tuning guardrails and crash handling.
