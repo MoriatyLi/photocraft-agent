@@ -65,6 +65,14 @@ class ParameterChecks(unittest.TestCase):
         with self.assertRaises(Rejected):
             self.valid(g.SIZE, size)
 
+    def test_warp_budget_includes_hidden_pixels_and_filter_support(self):
+        with self.assertRaisesRegex(Rejected, "Rotated canvas"):
+            self.valid(g.ANGLE, dict(angle=45, direction="ccw", interpolation="nearest"))
+        for bounds in [[[0, 0, 6000, 6000]], [[-2000, 0, 5000, 4000]]*2,
+                       [[0, 0, 16383, 1]]]:
+            with self.subTest(bounds=bounds), self.assertRaisesRegex(Rejected, "Warped layer"):
+                g._warp_budget(bounds, [1, 0, 0, 1, 1, 1], "nearest", (80, 80), layer=False)
+
     def test_layer_boundaries(self):
         self.assertEqual(self.valid(g.SELECT, {"layer": 2}), {"layer": 2, "mode": "replace"})
         self.assertEqual(self.valid(g.PROPS, {"opacity": 0}), {"opacity": 0, "layer": 1})
@@ -108,7 +116,12 @@ class NativeGeometry(unittest.TestCase):
     def apply(self, command, **params):
         before = self.state()
         active = next(x for x in before["layers"] if x["id"] == before["activeLayer"])
-        self.e.execute(command, **g.parameters(command, params, before, active))
+        snapshot = None
+        if command in (g.ANGLE, g.AFFINE):
+            snapshot = self.e.dst / f"geometry-v{before['revision']}.pcraft"
+            self.assertFalse(self.e.call("doc.save", path=snapshot.name)["warnings"])
+            before = self.state()
+        self.e.execute(command, **g.parameters(command, params, before, active, snapshot))
         state = self.state()
         self.assertGreater(state["revision"], before["revision"])
         im = pixels(self.e.render())
@@ -134,6 +147,89 @@ class NativeGeometry(unittest.TestCase):
                     for x in range(12):
                         self.assertEqual(im.getpixel(destination(x, y)), self.original.getpixel((x, y)))
                 self.restore()
+
+    def test_arbitrary_rotation_direction_pixels_and_restore(self):
+        for direction in ("cw", "ccw"):
+            for interp in ("nearest", "bilinear", "bicubic"):
+                with self.subTest(direction=direction, interp=interp):
+                    _, im = self.apply(g.ANGLE, angle=30, direction=direction, interpolation=interp)
+                    self.assertEqual(im.size, (15, 13))
+                    self.assertEqual(im.getpixel((0, 0)), (255, 255, 255, 255))
+                    if interp == "nearest":
+                        # Inverse-map asymmetric destination pixel centres. Skip
+                        # ties where platform differences can choose either texel.
+                        c, s = 3**.5/2, (.5 if direction == "cw" else -.5)
+                        checked = 0
+                        for i in range(15):
+                            for j in range(13):
+                                x, y = i-7, j-6
+                                u, v = 6+c*x+s*y, 4-s*x+c*y
+                                if 0 < u < 12 and 0 < v < 8 and not (u.is_integer() or v.is_integer()):
+                                    self.assertEqual(im.getpixel((i, j)), self.original.getpixel((int(u), int(v))))
+                                    checked += 1
+                        self.assertGreater(checked, 70)
+                    self.restore()
+
+    def test_affine_exact_moves_and_undo(self):
+        for matrix, shift in (([1, 0, 0, 1, 1, 2], lambda y: (1, 2)),
+                              ([1, 0, .5, 1, 0, 0], lambda y: ((y+1)//2, 0))):
+            with self.subTest(matrix=matrix):
+                state, im = self.apply(g.AFFINE, matrix=matrix, interpolation="nearest")
+                self.assertEqual(im.size, (12, 8))
+                self.assertEqual(state["layers"][0]["name"], "Layer 0")
+                for y in range(8):
+                    dx, dy = shift(y)
+                    for x in range(12):
+                        expected = ((0, 0, 0, 0) if x < dx or y < dy
+                                    else self.original.getpixel((x-dx, y-dy)))
+                        self.assertEqual(im.getpixel((x, y)), expected)
+                self.restore()
+                self.assertEqual(self.state()["layers"][0]["name"], "Background")
+
+    def test_affine_on_duplicate_preserves_other_layer(self):
+        old = self.state()["activeLayer"]
+        self.e.execute("layer.duplicate")
+        for interp in ("bilinear", "bicubic"):
+            state, im = self.apply(g.AFFINE, matrix=[.5, 0, 0, .5, 3, 2], interpolation=interp)
+            self.assertEqual(state["layers"][1]["id"], old)
+            self.assertEqual(state["layers"][1]["bounds"], [0, 0, 12, 8])
+            self.assertEqual(im.getpixel((0, 0)), self.original.getpixel((0, 0)))
+            self.assertNotEqual(im.getpixel((4, 3)), self.original.getpixel((4, 3)))
+            self.restore()
+        state, _ = self.apply(g.ANGLE, direction="ccw", angle=45, interpolation="nearest")
+        self.assertEqual((state["width"], state["height"]), (15, 15))
+        self.restore()
+
+    def test_warp_rejects_unsafe_state_and_parameters(self):
+        turn = dict(angle=30, direction="cw", interpolation="nearest")
+        move = dict(matrix=[1, 0, 0, 1, 1, 2], interpolation="nearest")
+        rev = self.state()["revision"]
+        for bad in [dict(angle=a) for a in (0, -1, True, 90, 180, 360, float("nan"))] + [
+                dict(direction="up"), dict(interpolation="automatic"), dict(target="pixels")]:
+            with self.subTest(bad=bad), self.assertRaises(Rejected):
+                self.apply(g.ANGLE, **(turn | bad))
+        for bad in [dict(matrix=m) for m in (
+                [1, 0, 0, 1, 0, 0], [1, 0, 0, 1, .2, 0], [1, 0, 0, 0, 1, 2],
+                [1, 0, 0, 1, 500, 0], [1, 0, .1, .249, 1, 2], [4, 0, .1, 1, 0, 0],
+                [True, 0, 0, 1, 1, 2], [float("inf"), 0, 0, 1, 1, 2], [1, 0], None)] + [
+                dict(interpolation="bogus"), dict(quad=[]), dict(layer=1), dict(target="mask")]:
+            with self.subTest(bad=bad), self.assertRaises(Rejected):
+                self.apply(g.AFFINE, **(move | bad))
+        self.assertEqual(self.state()["revision"], rev)
+        self.e.execute("view.newGuide", orientation="horizontal", position=3)
+        with self.assertRaisesRegex(Rejected, "guides"):
+            self.apply(g.ANGLE, **turn)
+        self.e.execute("view.clearGuides")
+        self.e.execute("layer.duplicate")
+        for cmd, params in [("layer.lockLayers", dict(position=True)),
+                            ("select.rect", dict(x=2, y=2, width=3, height=4)),
+                            ("layer.layerMask.revealAll", {}), ("layer.groupLayers", {})]:
+            self.e.execute(cmd, **params)
+            for action, args in ((g.ANGLE, turn), (g.AFFINE, move)):
+                with self.subTest(cmd=cmd, action=action), self.assertRaises(Rejected):
+                    self.apply(action, **args)
+            self.restore()
+        self.assertEqual(pixels(self.e.render()), self.original)
 
     def test_crop_keeps_hidden_pixels_and_clears_selection(self):
         self.e.execute("select.rect", x=1, y=1, width=2, height=2)

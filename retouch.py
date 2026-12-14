@@ -1,25 +1,31 @@
 """Validate bounded native retouching strokes for the 0.10.0 headless engine.
 
 All brush coordinates are in *document* pixels, never thumbnail coordinates.
-Source under the first point, current layer only. The selected layer is
-modified; keep a base layer and use a duplicate or a checkpoint first.
+Source under the first point. Paint on a duplicate, or on a blank top layer
+with explicit sampling of the visible composite. Keep the base untouched.
 """
 import math
 
 from stdio import Rejected
 
 
+NEW = "layer.new.layer"
 CLONE = "paint.cloneStamp"
 HEAL = "paint.healingBrush"
 SPOT = "paint.spotHealing"
 _TYPES = ("proximityMatch", "contentAware", "createTexture")
-_COMMON = ("RGB8 non-base pixel layer (duplicate first); target=pixels, "
+_COMMON = ("RGB8 non-base pixel layer; target=pixels, "
            "points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. "
            "Optional opacity/flow/spacing 1..100%. ")
+_SAMPLE = ("source=[sx,sy] under first point, sampleLayer=current (default), "
+           "currentAndBelow or all (cross-layer requires a plain top working layer).")
 ACTIONS = {
-    CLONE: _COMMON + "Clone from source=[sx,sy] under first point, current layer.",
-    HEAL: _COMMON + "Heal from source=[sx,sy] under first point, current layer.",
-    SPOT: _COMMON + "Spot heal; type=" + "|".join(_TYPES) + ", current layer.",
+    NEW: "Blank Normal working layer above selected top layer. Optional name. "
+         "Then explicitly sample below for clone/heal, or sampleAllLayers=true for spot healing.",
+    CLONE: _COMMON + "Clone: " + _SAMPLE,
+    HEAL: _COMMON + "Heal: " + _SAMPLE,
+    SPOT: _COMMON + "Spot heal; type=" + "|".join(_TYPES) +
+          "; sampleAllLayers bool (default false, true requires a plain top working layer).",
 }
 
 
@@ -39,14 +45,47 @@ def parameters(command, p, state, active):
            "Retouch requires RGB8 outside Quick Mask")
     layer = active["id"]
     _check(state["activeLayer"] == layer and state["selectedLayers"] == [layer]
-           and active["kind"] == "Pixel" and active["visible"]
-           and active["opacity"] > 0 and active["fill"] > 0,
-           "Select one visible pixel layer")
+           and active["visible"] and active["opacity"] > 0 and active["fill"] > 0,
+           "Select one visible layer")
+    if command == NEW:
+        _check(p.keys() <= {"name"}, "Only a new layer name is accepted")
+        name = p.get("name", "Retouch")
+        _check(isinstance(name, str) and 0 < len(name) <= 96
+               and name.isprintable() and name.strip(), "Invalid working layer name")
+        _check(state["layers"][0]["id"] == layer and not active.get("clipped")
+               and active["kind"] in ("Pixel", "Smart Object", "Adjustment"),
+               "Select an unclipped top pixel, smart object, or adjustment layer")
+        return dict(name=name, position="above", clipToPrevious=False,
+                    mode="Normal", opacity=1, fillNeutral=False)
+    _check(active["kind"] == "Pixel", "Select a visible pixel layer")
     _check(len(state["layers"]) > 1 and state["layers"][-1]["id"] != layer,
-           "Preserve the base: duplicate the layer before retouching")
+           "Preserve the base: create a working layer or duplicate before retouching")
     required = {"target", "points", "size", "hardness", "type" if command == SPOT else "source"}
-    _check(required <= p.keys() <= required | {"opacity", "flow", "spacing"}
+    sample_key = "sampleAllLayers" if command == SPOT else "sampleLayer"
+    _check(required <= p.keys() <= required | {"opacity", "flow", "spacing", sample_key}
            and p["target"] == "pixels", "Require explicit pixel target and stroke settings")
+    if command == SPOT:
+        cross = p.get(sample_key, False)
+        _check(type(cross) is bool, "sampleAllLayers must be boolean")
+    else:
+        sample = p.get(sample_key, "current")
+        _check(sample in ("current", "currentAndBelow", "all"), "Unsupported sampling mode")
+        cross = sample != "current"
+    if cross:
+        # Restrict both composite modes to the top of a flat stack: no accidental
+        # double application of visible adjustments above the retouching layer.
+        layers = state["layers"]
+        _check(layers[0]["id"] == layer and active.get("blend") == "Normal"
+               and active["opacity"] == active["fill"] == 1
+               and not any(active.get(k) for k in ("clipped", "hasMask", "hasVectorMask"))
+               and all(row["kind"] in ("Pixel", "Smart Object", "Adjustment") for row in layers)
+               and any(row.get("visible") and row["kind"] in ("Pixel", "Smart Object")
+                       and row.get("opacity", 0) > 0 and row.get("fill", 0) > 0
+                       and row.get("bounds") != [0, 0, 0, 0] for row in layers[1:]),
+               "Composite sampling requires an unmasked Normal top layer above visible content")
+    else:
+        _check(active.get("bounds") != [0, 0, 0, 0],
+               "Empty layer: explicitly sample below or use a populated duplicate")
     size, spacing = p["size"], p.get("spacing", 20)
     _check(_number(size, 1, 256) and _number(p["hardness"], 0, 100)
            and all(_number(p.get(k, 100), 1, 100) for k in ("opacity", "flow", "spacing")),
@@ -76,7 +115,7 @@ def parameters(command, p, state, active):
     result = {"spacing": 20, "opacity": 100, "flow": 100, **p, "layer": layer}
     if command == SPOT:
         _check(p["type"] in _TYPES, "Unsupported spot-healing type")
-        result["sampleAllLayers"] = False
+        result["sampleAllLayers"] = cross
     else:
         src = p["source"]
         _check(isinstance(src, list) and len(src) == 2
@@ -85,5 +124,5 @@ def parameters(command, p, state, active):
         dx, dy = src[0] - points[0][0], src[1] - points[0][1]
         _check(math.hypot(dx, dy) >= 1 and all(inside(x + dx, y + dy) for x, y, _ in points),
                "Sample a distinct source and keep the translated stroke inside the image")
-        result.update(sampleLayer="current", aligned=True, mode="normal")
+        result.update(sampleLayer=sample, aligned=True, mode="normal")
     return result

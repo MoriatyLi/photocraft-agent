@@ -1,9 +1,10 @@
-"""One native, closed polygon mask on an active top-level pixel layer.
+"""Bounded native vector masks on an active top-level pixel layer.
 
 PhotoCraft 0.10.0 vector_cmds.rs silently replaces an existing vector mask
 on add, defaults malformed path fields and interprets invert as a toggle.
-Avoid those forms; use only an editor-owned observation for lock and path
-metadata unavailable in doc.inspect. Never rasterize, infer, or flatten.
+Validate the compact syntax from vector_cmds.rs::parse_path against the
+editor-owned observation. No flattening: only PhotoCraft evaluates curves,
+fill rules and ordered boolean operations.
 """
 import zipfile
 from pathlib import Path
@@ -14,12 +15,18 @@ from stdio import Rejected
 
 ADD = "layer.vectorMask.add"
 EDIT = "layer.vectorMask.edit"
-_PATH = 'path={"subpaths":[{"knots":[[x,y],...]}]}: one simple polygon, 3..128 distinct ' \
-        'integer document points inside canvas incl. edges, no collinear turns or repeated closure.'
+_OPS = ("combine", "subtract", "intersect", "exclude")
+_RULES = {"NonZero": "nonzero", "EvenOdd": "evenodd"}
+_PATH = ('path={"subpaths":[{"knots":[[x,y],...]}]}, optional path.fillRule nonzero|evenodd, '
+         'path.inverted bool. 1..16 closed subpaths; first op combine (default), subsequent '
+         'op required: combine|subtract|intersect|exclude. Each has 3..128 knots, 256 total. '
+         'Use [x,y] or {anchor:[x,y],in?:[x,y],out?:[x,y],smooth?:bool} with an absolute handle. '
+         'Integer canvas points incl. edges; simple anchor polygon, no collinear turns or repeated closure.')
 ACTIONS = {
     ADD: "Active pixel layer without a vector mask. Required " + _PATH,
-    EDIT: "Active pixel layer with a simple polygon mask. Set enabled/linked bool, density 0..100%, "
-          "feather 0..1000 px or replace entire " + _PATH,
+    EDIT: "Active pixel layer with a vector mask. Set enabled/linked bool, density 0..100%, "
+          "feather 0..1000 px, inverted bool (absolute, without path) or replace entire path "
+          "(see add; specify path.inverted when replacing complex geometry).",
 }
 
 
@@ -41,13 +48,41 @@ def _cross(a, b, c, d):
             _turn(c, d, a)*_turn(c, d, b) <= 0)
 
 
-def _polygon(points, state):
-    _check(isinstance(points, list) and 3 <= len(points) <= 128, "Expected 3..128 polygon vertices")
-    for p in points:
-        _check(isinstance(p, list) and len(p) == 2 and all(type(n) is int for n in p)
-               and 0 <= p[0] <= state["width"] and 0 <= p[1] <= state["height"],
-               "Expected integer document [x,y] pairs inside the canvas")
-    _check(len(set(map(tuple, points))) == len(points), "Repeated polygon vertex")
+def _point(p, state, stored):
+    if stored:
+        _check(isinstance(p, dict) and p.keys() == {"x", "y"})
+        p = [p["x"], p["y"]]
+        _check(all(type(v) is int or type(v) is float and v.is_integer() for v in p))
+        p = list(map(int, p))
+    _check(isinstance(p, list) and len(p) == 2 and all(type(n) is int for n in p)
+           and 0 <= p[0] <= state["width"] and 0 <= p[1] <= state["height"],
+           "Expected integer document [x,y] pairs inside the canvas")
+    return tuple(p)
+
+
+def _knot(knot, state, stored):
+    if not stored and isinstance(knot, list):
+        a = _point(knot, state, False)
+        return a, a, a, False
+    _check(isinstance(knot, dict))
+    if stored:
+        _check(knot.keys() == {"anchor", "in_ctrl", "out_ctrl", "smooth"})
+    else:
+        _check("anchor" in knot and knot.keys() <= {"anchor", "in", "out", "smooth"}
+               and ("in" in knot or "out" in knot), "A curve knot requires an anchor and handle")
+    smooth = knot.get("smooth", False)
+    _check(type(smooth) is bool)
+    a = _point(knot["anchor"], state, stored)
+    incoming = _point(knot["in_ctrl"] if stored else knot.get("in", knot["anchor"]), state, stored)
+    outgoing = _point(knot["out_ctrl"] if stored else knot.get("out", knot["anchor"]), state, stored)
+    return a, incoming, outgoing, smooth
+
+
+def _ring(knots):
+    # Guard the anchor polygon, not the rendered Beziers. Curve crossings
+    # are handled by the native fill rule; no polygon approximation is sent.
+    points = [k[0] for k in knots]
+    _check(len(set(points)) == len(points), "Repeated polygon vertex")
     edges = list(zip(points, points[1:]+points[:1]))
     for i, (a, b) in enumerate(edges):
         _check(_turn(points[i-1], a, b), "Collinear polygon turn")
@@ -55,26 +90,50 @@ def _polygon(points, state):
             if i == 0 and j == len(edges)-1:
                 continue
             _check(not _cross(a, b, *edges[j]), "Self-intersecting polygon")
-    # One nonzero-fill contour is unchanged by cycling or reversing the knots.
+    # Each contour is a separate component (no native 'join' here). Reversal
+    # requires swapping the incoming and outgoing handles at every anchor.
     k = points.index(min(points))
-    ring = points[k:]+points[:k]
-    return min(ring, ring[:1]+ring[:0:-1])
+    ring = tuple(knots[k:]+knots[:k])
+    reverse = tuple((a, o, i, s) for a, i, o, s in ring[:1]+ring[:0:-1])
+    return min(ring, reverse)
 
 
-def _stored_polygon(path, state):
-    reason = "Only simple, non-inverted integer polygon masks are editable"
-    _check(path["inverted"] is False and path["fill_rule"] == "NonZero"
-           and len(path["subpaths"]) == 1, reason)
-    sub = path["subpaths"][0]
-    _check(sub["closed"] is True and sub["op"] == "Combine" and 3 <= len(sub["knots"]) <= 128, reason)
-    points = []
-    for knot in sub["knots"]:
-        anchor = knot["anchor"]
-        _check(anchor == knot["in_ctrl"] == knot["out_ctrl"] and knot["smooth"] is False, reason)
-        xy = [anchor["x"], anchor["y"]]
-        _check(all(type(v) in (float, int) and int(v) == v for v in xy), reason)
-        points.append(list(map(int, xy)))
-    return _polygon(points, state)
+def _path(path, state, *, stored=False):
+    _check(isinstance(path, dict))
+    if stored:
+        _check(path.keys() == {"subpaths", "fill_rule", "inverted"})
+        rule = _RULES.get(path["fill_rule"])
+    else:
+        _check("subpaths" in path and path.keys() <= {"subpaths", "fillRule", "inverted"})
+        rule = path.get("fillRule", "nonzero")
+    inverted = path.get("inverted", False)
+    _check(rule in _RULES.values() and type(inverted) is bool)
+    subs = path["subpaths"]
+    _check(isinstance(subs, list) and 1 <= len(subs) <= 16, "Expected 1..16 subpaths")
+    components = []
+    total = 0
+    for index, sub in enumerate(subs):
+        _check(isinstance(sub, dict) and "knots" in sub and sub.keys() <= {"knots", "op", "closed"})
+        _check(sub.get("closed", not stored) is True, "Only closed subpaths are supported")
+        op = sub.get("op", None if index or stored else "combine")
+        if stored:
+            _check(op in tuple(o.title() for o in _OPS))
+            op = op.lower()
+        _check(op in _OPS and (index or op == "combine"),
+               "First subpath must combine; subsequent operations must be explicit")
+        knots = sub["knots"]
+        _check(isinstance(knots, list) and 3 <= len(knots) <= 128,
+               "Expected 3..128 knots per subpath")
+        total += len(knots)
+        _check(total <= 256, "Expected at most 256 knots in the mask")
+        components.append((op, _ring([_knot(k, state, stored) for k in knots])))
+    return rule, inverted, tuple(components)
+
+
+def _simple(path):
+    rule, inverted, components = path
+    return (not inverted and rule == "nonzero" and len(components) == 1
+            and all(a == i == o and not smooth for a, i, o, smooth in components[0][1]))
 
 
 def _current(snapshot, state, active):
@@ -95,7 +154,11 @@ def _current(snapshot, state, active):
     mask = row.get("vector_mask")
     if mask is None:
         return None
-    return dict(path=_stored_polygon(mask["path"], state), enabled=mask["enabled"],
+    _check(type(mask["enabled"]) is bool and type(mask["linked"]) is bool
+           and type(mask["density"]) in (int, float) and 0 <= mask["density"] <= 1
+           and type(mask["feather"]) in (int, float) and 0 <= mask["feather"] <= 1000)
+    path = _path(mask["path"], state, stored=True)
+    return dict(path=path, inverted=path[1], enabled=mask["enabled"],
                 linked=mask["linked"], density=mask["density"], feather=mask["feather"])
 
 
@@ -108,18 +171,15 @@ def parameters(command, p, state, active, snapshot=None):
     _check(active.get("hasVectorMask") is (command == EDIT),
            "Add requires no vector mask; edit requires an existing vector mask")
     if command == ADD:
-        _check(p.keys() == {"path"}, "Add requires an explicit polygon path only")
+        _check(p.keys() == {"path"}, "Add requires an explicit vector path only")
     else:
-        _check(p and p.keys() <= {"path", "enabled", "linked", "density", "feather"})
+        _check(p and p.keys() <= {"path", "enabled", "linked", "density", "feather", "inverted"})
+        _check(not ("path" in p and "inverted" in p), "Set path.inverted when providing a path")
     normalized = dict(p)
+    native = {**p, "layer": active["id"]}
     if "path" in p:
-        path = p["path"]
-        _check(isinstance(path, dict) and path.keys() == {"subpaths"})
-        subs = path["subpaths"]
-        _check(isinstance(subs, list) and len(subs) == 1 and isinstance(subs[0], dict)
-               and subs[0].keys() == {"knots"}, "Expected one explicit polygon")
-        normalized["path"] = _polygon(subs[0]["knots"], state)
-    for key in ("enabled", "linked"):
+        normalized["path"] = _path(p["path"], state)
+    for key in ("enabled", "linked", "inverted"):
         _check(key not in p or type(p[key]) is bool)
     for key, maximum in (("density", 100), ("feather", 1000)):
         if key in p:
@@ -127,7 +187,15 @@ def parameters(command, p, state, active, snapshot=None):
             normalized[key] = p[key]/100 if key == "density" else p[key]
     try:
         current = _current(snapshot, state, active)
+        _check((current is not None) == (command == EDIT), "Snapshot mask state changed")
         if command == EDIT:
+            if "path" in p and not _simple(current["path"]):
+                _check("inverted" in p["path"], "Replacing complex geometry requires explicit path.inverted")
+            if "inverted" in p:
+                # Native invert is an unconditional toggle, not a desired state.
+                # Compute the delta only under the editor's verified revision.
+                if native.pop("inverted") != current["inverted"]:
+                    native["invert"] = True
             # Stored unit density and feather are native f32, serialized as decimals.
             def differs(key, value):
                 old = current[key]
@@ -140,4 +208,4 @@ def parameters(command, p, state, active, snapshot=None):
     except (OSError, zipfile.BadZipFile, ValueError, TypeError, KeyError,
             IndexError, AttributeError, OverflowError, RecursionError) as exc:
         raise Rejected("Could not verify the current vector mask snapshot") from exc
-    return {**p, "layer": active["id"]}
+    return native

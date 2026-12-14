@@ -5,14 +5,20 @@ input document pixels from top left; crop clears the selection. A crop keeps
 off-canvas pixels, so the native project is *not* a redacted export. Resizing
 is resampling; the engine uses bilinear sampling on masks and selections.
 """
-from math import ceil, floor
-from struct import pack
+from math import ceil, cos, floor, hypot, radians, sin, sqrt
+from pathlib import Path
+from struct import pack, unpack
+import zipfile
+
+from masks import _document
 
 from stdio import Rejected
 from vision import MAX_EXPORT_PIXELS
 
 SIZE = "image.imageSize"
 CROP = "image.crop"
+ANGLE = "image.rotation.arbitrary"
+AFFINE = "edit.transform"
 ROTATE = "image.imageRotation."
 TURNS = {ROTATE + suffix: label for suffix, label in (
     ("90cw", "rotate 90 degrees clockwise"), ("90ccw", "rotate 90 degrees counterclockwise"),
@@ -33,6 +39,13 @@ ACTIONS = {
     CROP: "Whole document; integer x,y,width,height in current document px from top left. "
           "Inside canvas only. Clears selection; retains cropped pixels in project.",
     **{cmd: f"Whole document: {label}; no parameters." for cmd, label in TURNS.items()},
+    ANGLE: "Rotate whole flat pixel stack; angle 0.01..179.99 except 90 degrees, direction cw|ccw, "
+           "interpolation nearest|bilinear|bicubic. Enlarges canvas; Background fills corners with "
+           "background color. No masks, selection, guides, extra channels, links or effects.",
+    AFFINE: "Active top-level unmasked/unlinked pixel layer; no selection or effects. "
+            "matrix [a,b,c,d,e,f] maps document (x,y) to (ax+cy+e,bx+dy+f), scales 0.25..4. "
+            "interpolation nearest|bilinear|bicubic. Keep transformed centre on canvas. "
+            "Canvas fixed; Background becomes normal; off-canvas pixels retained.",
     NEW: "Add a blank pixel layer above the active layer; name required, optional "
          "opacity 0..1 and mode " + "|".join(MODES),
     PROPS: "Active layer only: visible bool, opacity or fill 0..1, blend " + "|".join(MODES)
@@ -81,6 +94,122 @@ def _check_surface_budget(layers, sx, sy):
                "Resized layer exceeds adapter coordinate or pixel budget")
 
 
+def _warp_targets(command, state, active, snapshot):
+    """Only inspect editor-owned metadata; no trust in a client-supplied path."""
+    _check(state["selectedLayers"] == [active["id"]] and state["activeLayer"] == active["id"]
+           and not state["hasSelection"] and not state["quickMask"]
+           and state["channels"]["target"] == {"kind": "composite"},
+           "Select one top-level pixel layer with no selection or channel target")
+    _check(isinstance(snapshot, Path) and snapshot.name == state.get("path")
+           and snapshot.name.endswith(f"-v{state['revision']}.pcraft"), "Inspect current geometry first")
+    with zipfile.ZipFile(snapshot) as z:
+        doc, _ = _document(z, state)
+    _check(doc["selection"] is None and doc.get("quick_mask") is None
+           and doc.get("timeline") is None, "Cannot warp a selection, Quick Mask or timeline")
+    if command == ANGLE:
+        # mode_cmds.rs::rotate_arbitrary clears guides and moves locked layers.
+        _check(doc["guides"] == {"horizontal": [], "vertical": []} and not doc["channels"]
+               and not state["channels"]["alpha"], "Arbitrary rotation excludes guides and extra channels")
+    roots = state["layers"]
+    _check(active in roots and [r["id"] for r in roots] == [r["id"] for r in reversed(doc["layers"])],
+           "Require matching top-level layers")
+    bounds = []
+    for index, (row, stored) in enumerate(zip(reversed(roots), doc["layers"])):
+        if command == AFFINE and row["id"] != active["id"]:
+            continue
+        locks = stored["locks"]
+        # doc/src/lib.rs:668,1091: the native Background has both these locks.
+        background = index == 0 and locks["transparency"] and locks["position"] and not stored["clipped"]
+        _check(row["kind"] == "Pixel" and stored["content"]["kind"] == "raster"
+               and not row["clipped"] and row["linkGroup"] is None
+               and not row["hasMask"] and not row["hasVectorMask"]
+               and stored["mask"] is None and stored.get("vector_mask") is None
+               and not stored["effects"]["items"] and not stored.get("video")
+               and not locks["all"] and not locks["pixels"] and not locks["artboard"]
+               and (background or not (locks["position"] or locks["transparency"])),
+               "Only unlocked, unlinked top-level pixel layers without masks, clipping or effects")
+        box = row["bounds"]
+        _check(isinstance(box, list) and len(box) == 4
+               and all(type(n) is int and abs(n) <= MAX_SIDE for n in box)
+               and min(box[2:]) >= 0, "Unverified or oversized source bounds")
+        if box[2] and box[3]:
+            bounds.append(box)
+    _check(bounds and sum(w*h for _, _, w, h in bounds) <= MAX_EXPORT_PIXELS,
+           "Nothing to transform or aggregate input exceeds 36 MP")
+    return bounds
+
+
+def _warp_budget(boxes, matrix, interpolation, canvas, *, layer):
+    # algo/src/transform.rs::corner_bounds includes a pixel for filter support.
+    a, b, c, d, e, f = matrix
+    total = 0
+    pad = 1
+    # Bicubic reduction first scales the source, rounding each edge outward
+    # by <1 reduced pixel, then divides the map by that reduction factor.
+    scale = sqrt(abs(a*d-b*c))
+    if interpolation == "bicubic" and scale < 1:
+        pad += ceil(max(abs(a)+abs(c), abs(b)+abs(d))/scale)
+    for x, y, w, h in boxes:
+        corners = [(i, j) for i in (x, x+w) for j in (y, y+h)]
+        mapped = [(a*i+c*j+e, b*i+d*j+f) for i, j in corners]
+        xs, ys = zip(*mapped)
+        rw = ceil(max(xs))-floor(min(xs))+2*pad
+        rh = ceil(max(ys))-floor(min(ys))+2*pad
+        total += rw*rh
+        _check(max(rw, rh) <= MAX_SIDE and total <= MAX_EXPORT_PIXELS,
+               "Warped layer bounds exceed adapter side or aggregate pixel budget")
+        if layer:
+            _check(0 <= sum(xs)/4 < canvas[0] and 0 <= sum(ys)/4 < canvas[1],
+                   "Keep the transformed content centre on the canvas")
+            if interpolation == "nearest":
+                _check(any(max(abs(i-u), abs(j-v)) >= .5 for (i, j), (u, v) in zip(corners, mapped)),
+                       "Subpixel displacement would not change nearest samples")
+
+
+def _warp(command, p, state, active, snapshot):
+    keys = {"angle", "direction", "interpolation"} if command == ANGLE else {"matrix", "interpolation"}
+    _check(p.keys() == keys and p["interpolation"] in ("nearest", "bilinear", "bicubic"),
+           "Require explicit geometry and interpolation")
+    w, h = state["width"], state["height"]
+    _check(max(w, h) <= MAX_SIDE and w*h <= MAX_EXPORT_PIXELS, "Input canvas too large")
+    if command == ANGLE:
+        value = p["angle"]
+        _check(type(value) in (int, float) and .01 <= value <= 179.99 and p["direction"] in ("cw", "ccw"),
+               "Require 0.01..179.99 degrees and cw or ccw")
+        # Native mode_cmds.rs parses f32 before computing rotated_size in f64.
+        deg, = unpack("f", pack("f", value))
+        _check(deg != 90, "Use a lossless fixed 90-degree turn")
+        theta = radians(deg if p["direction"] == "cw" else -deg)
+        c, s = cos(theta), sin(theta)
+        nw = ceil(w*abs(c)+h*abs(s)-1e-6)
+        nh = ceil(w*abs(s)+h*abs(c)-1e-6)
+        _check(max(nw, nh) <= MAX_SIDE and nw*nh <= MAX_EXPORT_PIXELS,
+               "Rotated canvas exceeds adapter budget")
+        matrix = [c, s, -s, c, nw/2-(c*w/2-s*h/2), nh/2-(s*w/2+c*h/2)]
+    else:
+        matrix = p["matrix"]
+        _check(isinstance(matrix, list) and len(matrix) == 6
+               and all(type(n) in (int, float) and abs(n) <= MAX_SIDE for n in matrix),
+               "Expected a bounded [a,b,c,d,e,f] matrix")
+        a, b, c, d, e, f = matrix
+        # Singular values bound expansion and contraction in *every* direction.
+        u, v = hypot(a+d, b-c), hypot(a-d, b+c)
+        _check(abs(u-v)/2 >= .25 and (u+v)/2 <= 4, "Require axis scales between 0.25 and 4")
+        _check(max(abs(a-1), abs(b), abs(c), abs(d-1), abs(e), abs(f)) >= 1e-9,
+               "Identity transform")
+    try:
+        boxes = _warp_targets(command, state, active, snapshot)
+    except Rejected:
+        raise
+    except (OSError, zipfile.BadZipFile, ValueError, TypeError, KeyError, IndexError,
+            AttributeError, OverflowError, RecursionError) as exc:
+        raise Rejected("Could not verify native geometry snapshot") from exc
+    _warp_budget(boxes, matrix, p["interpolation"], (w, h), layer=command == AFFINE)
+    if command == ANGLE:
+        return dict(p)
+    return {**p, "layer": active["id"], "target": "pixels"}
+
+
 def _changed(k, previous, requested):
     if k in ("opacity", "fill") and _fraction(previous):
         # Native layer fractions are f32: JSON 0.1 inspects as 0.10000000149...
@@ -88,8 +217,10 @@ def _changed(k, previous, requested):
     return previous != requested
 
 
-def parameters(command, p, state, active):
+def parameters(command, p, state, active, snapshot=None):
     _check(isinstance(command, str) and command in ACTIONS and isinstance(p, dict))
+    if command in (ANGLE, AFFINE):
+        return _warp(command, p, state, active, snapshot)
     if command in TURNS:
         _check(not p, "Canvas turns take no parameters")
         return {}

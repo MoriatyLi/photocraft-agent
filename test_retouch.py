@@ -9,7 +9,7 @@ import unittest
 from PIL import Image, ImageChops
 
 from engine import Session, pixels
-from retouch import CLONE, HEAL, SPOT, parameters
+from retouch import CLONE, HEAL, SPOT, NEW, parameters
 from stdio import Rejected
 
 
@@ -172,3 +172,98 @@ class NativeRetouch(unittest.TestCase):
             self.assertTrue(after["canUndo"])
             s.execute("edit.undo")
             self.assertEqual(pixels(s.render()).tobytes(), original.tobytes())
+
+    def test_blank_top_sampling_with_visible_adjustment(self):
+        s = self.s
+        s.call("doc.open", path=self.src.name)
+        base = pixels(s.render())
+        s.execute("layer.newAdjustmentLayer.invert")
+        before = pixels(s.render())
+        self.assertNotEqual(base.getpixel((32, 48)), before.getpixel((32, 48)))
+        prior = s.call("doc.inspect")
+        new = parameters(NEW, {}, prior, prior["layers"][0])
+        s.execute(NEW, **new)
+        self.assertEqual(pixels(s.render()).tobytes(), before.tobytes())
+        s.execute("select.rect", x=84, y=40, width=12, height=16, antiAlias=False)
+        controls = [(kind, dict(SAMPLED, sampleLayer=source))
+                    for kind in (CLONE, HEAL) for source in ("currentAndBelow", "all")]
+        controls += [(SPOT, dict(STROKE, type=spot, sampleAllLayers=True)) for spot in SPOTS]
+        for kind, settings in controls:
+            with self.subTest(kind=kind, settings=settings):
+                state = s.call("doc.inspect")
+                top = state["layers"][0]
+                self.assertEqual(top["bounds"], [0, 0, 0, 0])
+                args = parameters(kind, settings, state, top)
+                s.execute(kind, **args)
+                after = pixels(s.render())
+                changed = s.call("doc.inspect")
+                self.assertEqual(changed["layers"][1:], state["layers"][1:])
+                self.assertNotEqual(changed["layers"][0]["bounds"], [0, 0, 0, 0])
+                box = ImageChops.difference(before, after).getbbox(alpha_only=False)
+                self.assertTrue(box and box[0] >= 84 and box[1] >= 40 and box[2] <= 96 and box[3] <= 56)
+                center = after.getpixel((86, 48))
+                self.assertNotEqual(center, before.getpixel((86, 48)))
+                if kind == CLONE:
+                    self.assertEqual(center, before.getpixel((32, 48)))  # composite, not raw layer
+                elif kind == HEAL:
+                    self.assertNotEqual(center, before.getpixel((32, 48)))
+                self.assertTrue(changed["canUndo"])
+                self.assertEqual(changed["history"][:-1], state["history"])
+                s.execute("edit.undo")
+                self.assertEqual(before.tobytes(), pixels(s.render()).tobytes())
+
+    def test_editor_blank_layer_reopen_hide_and_reject_unsafe_sampling(self):
+        from editor import Editor
+        with tempfile.TemporaryDirectory() as d, Session(CLI, d, "serve") as engine:
+            editor = Editor(engine, self.src)
+            baseline = editor.call("inspect_document", {})["content"]
+            original = pixels(baseline[1])
+            current = json.loads(baseline[0]["text"])
+
+            def edit(request, cmd, params):
+                nonlocal current
+                args = dict({k: current[k] for k in ("document", "revision", "layer")},
+                            command=cmd, params=params, request=request)
+                result = editor.call("edit_and_observe", args)["content"]
+                current = json.loads(result[0]["text"])
+                return pixels(result[1])
+
+            self.assertEqual(edit("new", NEW, {"name": "Corrections"}).tobytes(), original.tobytes())
+            self.assertEqual(current["layers"][0]["name"], "Corrections")
+            self.assertEqual(current["layers"][0]["bounds"], [0, 0, 0, 0])
+            for bad in [SAMPLED, dict(SAMPLED, sampleLayer="background")]:
+                with self.assertRaises(Rejected):
+                    edit("bad", CLONE, bad)
+                self.assertEqual(editor.state()["revision"], current["revision"])
+            stamp = edit("stamp", CLONE, dict(SAMPLED, sampleLayer="currentAndBelow"))
+            self.assertEqual(stamp.getpixel((86, 48)), original.getpixel((32, 48)))
+            heal = edit("heal", HEAL, dict(SAMPLED, points=[[69, 48, 1]], sampleLayer="all"))
+            self.assertNotEqual(heal.tobytes(), stamp.tobytes())
+            shutil.copyfile(engine.dst / current["project"], self.s.src / "layers.pcraft")
+            self.s.call("doc.open", path="layers.pcraft")
+            self.assertEqual(pixels(self.s.render()).tobytes(), heal.tobytes())
+            self.s.execute("layer.hideLayers", layer=current["layer"])
+            self.assertEqual(pixels(self.s.render()).tobytes(), original.tobytes())
+
+
+class CrossLayerValidation(unittest.TestCase):
+    def test_flat_stack_only_and_no_target_override(self):
+        top = dict(LAYER, blend="Normal", bounds=[0, 0, 0, 0])
+        base = dict(LAYER, id=2, bounds=[0, 0, 128, 96])
+        normal = dict(STATE, layers=[top, base])
+        for row in ({"layer": 5}, {"name": "bad\n"}, {"position": "below"}, {"clipToPrevious": True}):
+            with self.assertRaises(Rejected):
+                parameters(NEW, row, normal, top)
+        args = dict(SAMPLED, sampleLayer="all")
+        for patch in ({"hasMask": True}, {"hasVectorMask": True}, {"clipped": True},
+                      {"blend": "Multiply"}, {"fill": .5}, {"opacity": .9}):
+            target = dict(top, **patch)
+            with self.assertRaises(Rejected):
+                parameters(CLONE, args, dict(STATE, layers=[target, base]), target)
+        for rows in ([dict(top, id=9), top, base], [top, dict(base, visible=False)],
+                     [top, dict(base, kind="Group")], [top, dict(base, bounds=[0, 0, 0, 0])]):
+            with self.assertRaises(Rejected):
+                parameters(HEAL, args, dict(STATE, layers=rows), top)
+        for invalid in ("true", 1, None):
+            with self.assertRaises(Rejected):
+                parameters(SPOT, dict(STROKE, type="contentAware", sampleAllLayers=invalid), normal, top)

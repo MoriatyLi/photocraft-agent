@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1 advanced masks, geometry and layer sampling • 2026-12-14
+
+- Sample below/from the composite and repair on a separate blank top layer; retain native original pixels.
+- Edit Bézier and compound vector paths with explicit inversion and ordered boolean subpaths.
+- Add bounded arbitrary canvas rotation and pixel-layer affine transforms, and guarded group/child selection and moves.
+
 ## 0.1 retouch and selection • 2026-12-14
 
 - Add native clone stamp, healing brush and three spot-healing modes on a protected working layer; preserve the original base.

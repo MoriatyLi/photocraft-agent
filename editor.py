@@ -19,6 +19,7 @@ import camera_raw
 import effective_masks
 import discovery
 import geometry_tools
+import layer_tree
 import tonal
 import vision
 import monitor
@@ -51,8 +52,10 @@ SELECTION_SHAPE = {"select.modify.expand", "select.modify.contract", "select.mod
 ACTIONS = {
     **tonal.ACTIONS,
     **geometry_tools.ACTIONS,
+    **layer_tree.ACTIONS,
     **selection_tools.ACTIONS,
     **retouch.ACTIONS,
+    geometry_tools.NEW: "New blank pixel layer: name, optional mode/opacity. Use {} for a Normal top retouch layer.",
     **vector_tools.ACTIONS,
     LASSO: "3..256 document-coordinate pairs; optional mode, feather 0..64 px, antiAlias boolean",
     SKY: "native sky selection; optional threshold and softness 0..100, mode and sampleAllLayers",
@@ -120,10 +123,14 @@ def parameters(command, p, state, active, snapshot=None):
     require(isinstance(p, dict) and command in ACTIONS)
     if command in tonal.ACTIONS:
         return tonal.parameters(command, p, state, active)
+    if command in layer_tree.ACTIONS:
+        return layer_tree.parameters(command, p, state, active, snapshot)
     if command in geometry_tools.ACTIONS:
-        return geometry_tools.parameters(command, p, state, active)
+        return geometry_tools.parameters(command, p, state, active, snapshot)
     if command in vector_tools.ACTIONS:
         return vector_tools.parameters(command, p, state, active, snapshot)
+    if command == geometry_tools.NEW and p:
+        return geometry_tools.parameters(command, p, state, active, snapshot)
     if command in retouch.ACTIONS:
         return retouch.parameters(command, p, state, active)
     if command in selection_tools.ACTIONS:
@@ -469,8 +476,13 @@ class Editor:
                 "Stale revision")
         require(type(args["layer"]) is int and state["selectedLayers"] == [args["layer"]]
                 and args["layer"] == state["activeLayer"], "Wrong target layer")
-        layer = next(l for l in state["layers"] if l["id"] == args["layer"])
         command = args["command"]
+        require(isinstance(command, str) and command in ACTIONS, "Unknown editor command")
+        tree = layer_tree.hierarchy(state["layers"])
+        require(args["layer"] in tree, "Layer missing from live tree")
+        layer, parents, _ = tree[args["layer"]]
+        require(not parents or command in layer_tree.NESTED_EDITS,
+                "Only selecting, renaming, moving and undo are verified from a nested active layer")
         if command in (FILTER_MASK_STATE, FILTER_MASK_REMOVE):
             entry = next((m for m in self.observed_masks if m["kind"] == "smart_filter"
                           and m.get("layer") == args["layer"]), None)

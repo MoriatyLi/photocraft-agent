@@ -54,4 +54,11 @@ BRUSH01: a real engine stroke changed pixels. A 100% pressure stroke was broader
 - FILTERMASK01: native smart-filter-stack mask strength matches a dedicated rendered oracle at the output precision. Tests include disabled/removed state, undo, inverted selection, density, a 2160px-wide native crop, and unchanged live state. The pinned engine ignores filter-mask feather metadata; the API does not expose a setter that the engine lacks.
 - VECTOR01: native single-polygon vector masks, explicit activation and density/feather, combined pixel+vector coverage, path and lock safeguards, exact revision controls, undo and re-open. Complex paths and group/adjustment targets remain unsupported.
 
-Final integrated suite: **86/86 passed** against real CLI and static pinned audit when the documented environment paths were populated.
+## Layer sampling, paths, and fine geometry batch
+
+- RETOUCH02: clone/heal current-and-below or all, and three composite spot modes were verified on a blank normal top layer. Exact composite source and protected pixels were checked under a hard selection. Reopening preserved the edited pixels, and hiding the repair layer restored the earlier rendered image exactly.
+- VECTOR02: tests cover native Bézier knots, ordered boolean operations and both fill rules, explicit inversion, pixel/vector coverage against a native oracle, lock/revision guards and undo/reopen.
+- GEOMETRY02: native arbitrary rotation and affine tests assert asymmetric pixel placement, interpolation, translate/shear/scale, document versus layer output geometry and exact undo. Guide, mask, lock, context and output-size guards are covered; projective transformations are not.
+- LAYER02: native groups and moves by identity, rejecting a locked Background and selecting a nested layer despite duplicate display names. Group structure survives checkpoint when the top-level group is selected. Moves preserve pixels and support native undo.
+
+Final integrated suite: **99/99 passed** against real CLI and static pinned audit when the documented environment paths were populated.
