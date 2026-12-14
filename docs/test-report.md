@@ -30,4 +30,6 @@ See `TASK_STATE.md` for A01 and remaining acceptance. No photographs, test image
 
 The RGB8 JPEG case used the pinned CLI for all editing. Two workflows retained separate editable layers for underlying dawn balance, masked snow detail, sky adjustment and snow color. Both native files reopened with three mask-bearing layers and three smart filters, and independently exported exactly the same decoded 1920×1280 RGBA pixels as their deliverables. The saved branch returned to the natural version, the exact-size ridge crop rendered, and the input SHA-256 was unchanged. The two variants had equal visible channel endpoint counts (R 4,531; G/B 0); this is not proof of sensor highlight retention. Local previews were visually reviewed in Dot, not sent to Codex or Antigravity. Full CR3, PSD and autonomous tuning acceptance remain open.
 
-Final integrated suite: **42/42 passed** against real CLI and static pinned audit when the documented environment paths were populated.
+BRUSH01: a real engine stroke changed pixels. A 100% pressure stroke was broader than a 20% stroke; explicit grayscale mask painting left a sample outside the stroke unchanged, and invalid coordinates were rejected.
+
+Final integrated suite: **43/43 passed** against real CLI and static pinned audit when the documented environment paths were populated.

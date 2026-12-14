@@ -100,6 +100,36 @@ class RealEngine(unittest.TestCase):
             with self.assertRaisesRegex(Rejected, "identity changed"):
                 editor.call("inspect_document", {})
 
+    def test_brush_supports_native_pressure_and_explicit_pixel_mask(self):
+        with tempfile.TemporaryDirectory() as root, Session(CLI, root, "serve") as engine:
+            editor = Editor(engine)
+            state, frames = result(editor.call("inspect_document", {}))
+            seq = 0
+            def perform(command, params):
+                nonlocal state, seq
+                seq += 1
+                args = dict({k: state[k] for k in ("document","revision","layer")},
+                            command=command,params=params,request=str(seq))
+                state, frames = result(editor.call("edit_and_observe",args))
+                return frames
+            opts = {"target":"pixels","points":[[20,30,.2],[95,30,.2]],
+                    "size":28,"hardness":.8,"flow":.74,"color":"#362e1d"}
+            baseline=pixels(frames[0])
+            with self.assertRaises(Rejected):
+                perform("paint.stroke",dict(opts,points=[[20,30,1],[9999,40,1]]))
+            light=pixels(perform("paint.stroke",opts)[0])
+            heavy=pixels(perform("paint.stroke",dict(opts,points=[[20,90,1],[95,90,1]]))[0])
+            light_box=ImageChops.difference(baseline,light).getbbox(alpha_only=False)
+            heavy_box=ImageChops.difference(light,heavy).getbbox(alpha_only=False)
+            self.assertGreater(heavy_box[3]-heavy_box[1],light_box[3]-light_box[1])
+            perform("layer.layerMask.revealAll",{})
+            masker=perform("paint.stroke",dict(opts,target="mask",color="#000000",
+                         points=[[28,140,1],[86,140,1]]))
+            i=next(i for i,v in enumerate(state["frames"]) if v.startswith("mask-"))
+            gray=pixels(masker[i])
+            self.assertLess(gray.getpixel((55,140))[0],255)
+            self.assertEqual(gray.getpixel((180,180))[0],255)
+
     def test_smart_filter_and_mask_workflows(self):
         with tempfile.TemporaryDirectory() as root, Session(CLI, root, "serve") as engine:
             editor = Editor(engine)

@@ -7,7 +7,7 @@ F005,滤镜,滤镜参数及智能滤镜改参,8407d9ccb125af52944fca9d228383459f
 F006,蒙版,像素读写和灰度预览,8407d9ccb125af52944fca9d228383459f94aaef,,layer.layerMask.* / inspect_mask,Read raw native U8; create/toggle/delete/density/feather subset,,headless native engine + gated Python adapter,部分通过,V03,V03
 F007,蒙版,矢量和智能滤镜蒙版,8407d9ccb125af52944fca9d228383459f94aaef,,saved vector path / smart filter mask surface,Native raw paths/planes; no effective combined mask or complete write API,,headless native engine + gated Python adapter,部分通过,V03,V03
 F008,选区,范围羽化及转蒙版,8407d9ccb125af52944fca9d228383459f94aaef,,select.rect/sky/lasso/inverse/modify.*,"Rect, lasso, sky and audited transforms; masks from selection",,headless native engine + gated Python adapter,部分通过,V03,V03
-F009,画笔,路径压力硬度流量,,,,,,,待验证,C01,
+F009,画笔,路径压力硬度流量,8407d9ccb125af52944fca9d228383459f94aaef,,paint.stroke,"Native normal stroke: xy pressure; bounded size, hardness, flow, opacity and explicit pixel/mask target",,headless native engine + gated Python adapter,部分通过,C01,BRUSH01
 F010,渲染,合成图与多模态回传,8407d9ccb125af52944fca9d228383459f94aaef,,doc.render / render_preview,Codex native V02 3/3; Antigravity not passed; proxy labeled,,headless native engine + gated Python adapter,部分通过,V02,"V01,V02"
 F011,渲染,原尺寸区域渲染,8407d9ccb125af52944fca9d228383459f94aaef,,doc.save PNG + native-scale crop,"RGB8 bounded, 24 MP corners/center verified; not native ROI",,headless native engine + gated Python adapter,部分通过,V04,V04
 F012,历史,独立分支与恢复,8407d9ccb125af52944fca9d228383459f94aaef,,create_checkpoint / restore_checkpoint / switch_branch,Native reopen; process-scoped branch state; no blind undo,,headless native engine + gated Python adapter,通过,R01,R01

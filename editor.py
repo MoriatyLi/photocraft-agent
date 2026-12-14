@@ -39,6 +39,7 @@ LASSO = "select.lasso"
 SKY = "select.sky"
 DUPLICATE = "layer.duplicate"
 RENAME = "layer.renameLayer"
+BRUSH = "paint.stroke"
 SELECTION_MODES = {"replace", "add", "subtract", "intersect"}
 MASK_PROPERTIES = "layer.layerMask.edit"
 MASK_FROM_SELECTION = {"layer.layerMask.revealSelection", "layer.layerMask.hideSelection"}
@@ -51,6 +52,7 @@ ACTIONS = {
     SKY: "native sky selection; optional threshold and softness 0..100, mode and sampleAllLayers",
     DUPLICATE: "optional name; duplicate selected layer inside the same document",
     RENAME: "name: short printable layer name",
+    BRUSH: "target pixels or mask; 2..1024 [x,y,pressure] triples, size 0.5..512 px, hardness and flow 0..1, color #rrggbb; normal pressure-size and opacity controls",
     "select.deselect": "no parameters",
     "select.inverse": "no parameters; requires a selection",
     **{cmd: "radius in pixels: 0.1..1000 feather or 1..500 expand/contract; optional applyAtCanvasBounds boolean"
@@ -134,6 +136,31 @@ def parameters(command, p, state, active):
         if "name" in p:
             require(isinstance(p["name"], str) and 0 < len(p["name"].strip()) <= 96
                     and p["name"].isprintable(), "Invalid layer name")
+    elif command == BRUSH:
+        required = {"target", "points", "size", "hardness", "flow", "color"}
+        require(required <= p.keys() <= required | {"opacity","pressureOpacity"})
+        target = p["target"]
+        require(isinstance(target, str) and target in ("pixels", "mask") and
+                ((target == "pixels" and active["kind"] == "Pixel") or
+                 (target == "mask" and active["hasMask"])), "Incompatible explicit brush target")
+        require(isinstance(p["color"], str) and re.fullmatch(r"#[0-9a-fA-F]{6}",p["color"]),
+                "Brush needs a hex RGB color")
+        ranges = {"size": (.5,512), "hardness": (0,1), "flow": (0,1), "opacity": (0,1)}
+        require(all(type(p[k]) in (int,float) and ranges[k][0] <= p[k] <= ranges[k][1]
+                    for k in ranges if k in p))
+        require(type(p.get("pressureOpacity",False)) is bool)
+        pts=p["points"]
+        require(isinstance(pts,list) and 2 <= len(pts) <= 1024)
+        for pt in pts:
+            require(isinstance(pt,list) and len(pt)==3 and
+                    all(type(v) in (int,float) for v in pt) and
+                    0 <= pt[0] < state["width"] and 0 <= pt[1] < state["height"] and 0 <= pt[2] <= 1)
+        require(sum(((b[0]-a[0])**2+(b[1]-a[1])**2)**.5 for a,b in zip(pts,pts[1:])) <= 24_000,
+                "Brush path too long; split it into shorter strokes")
+        result=dict(p)
+        result["brush"]={"pressureSize":True,"pressureOpacity":result.pop("pressureOpacity",False)}
+        result.update(mode="normal",spacing=.16,seed=0)
+        return result
     elif command in SELECTION_SHAPE:
         require(state["hasSelection"], "Make a selection first")
         low, high = (.1, 1000) if command.endswith(".feather") else (1, 500)

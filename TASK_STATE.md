@@ -6,7 +6,7 @@
 |---|---|---|
 | P0 | Codex native V02 3/3, exact restore. Official headless automation verified. | Native Antigravity V02 with synthetic files, in a separately approved desktop session. |
 | P1 | Runtime registry, pinned Rust/menu reverse audit, seven sampled states, coverage table. | Resolve remaining menu classifications and parameter constraints, establish denominators. |
-| P2 | Serialized pinned engine, identity/revision/write guard, curated layers/selections/masks/curves/smart-filter calls; real integration tests. | Calibrated brush/pressure, remaining filters, targeted multi-layer/multi-document rules. |
+| P2 | Serialized pinned engine, identity/revision/write guard, curated layers/selections/masks/curves/smart-filter calls; real integration tests. | Advanced brush dynamics, remaining filters, targeted multi-layer/multi-document rules. |
 | P3 | Real PNGs, precise local crops, raw mask gray/overlay and vector metadata; labeled proxy, histograms and diff. | Effective composite masks, native ROI, further color/depth types. |
 | P4 | Verified native snapshots, named forks, recovery, isolated manual handoff simulation and safe no-overwrite export. | Real desktop handoff, carry session history across restarts without replay, model-directed tune/compare/restore loops. |
 | P5 | Local optional monitor, five CPU measurements per size, 24 MP / oversized preview tests, dependency/config examples. | Clean-host installer verification, GPU comparison, soak/cancel stress and formal release. |

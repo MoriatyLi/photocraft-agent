@@ -20,4 +20,6 @@ Use newline-delimited JSON-RPC 2.0 over stdio with MCP initialize/initialized. T
 
 `request` must be unique per logical operation. The immediately repeated request can return the previous result while that revision stays current; an older id is rejected, not replayed. A blocked observation requires re-inspection; a dead engine requires deliberately reopening a verified copy at startup. Reopen resets native undo, while logical revisions cannot go backward in the existing session.
 
+`paint.stroke` accepts a bounded native XY pressure path on the active pixel layer or its existing raster mask, with normal mode, explicit RGB color, and controlled size, hardness, flow and opacity. Custom tips, tilt, wheel and clone/heal are not exposed.
+
 Mask metadata describes saved raw planes (and flags); no effective-mask raster is fabricated. Red overlay marks low raw coverage, not a promise that all red pixels are unaffected. Histogram endpoints are code-value counts, not proof of clipped sensor data. Layer names, project paths or editable originals are not fit for public logging.
