@@ -40,4 +40,11 @@ The RGB8 JPEG case used the pinned CLI for all editing. Two workflows retained s
 
 BRUSH01: a real engine stroke changed pixels. A 100% pressure stroke was broader than a 20% stroke; explicit grayscale mask painting left a sample outside the stroke unchanged, and invalid coordinates were rejected.
 
-Final integrated suite: **43/43 passed** against real CLI and static pinned audit when the documented environment paths were populated.
+## Expanded editor validation
+
+- TONAL01: seven native adjustment layers (levels, exposure, brightness/contrast, hue/saturation, vibrance, color balance, photo filter) render, preserve protected pixels, save/reopen and accept controlled parameter updates. Existing curves can be patched in place. Neutral gray-point sampling was tested independently.
+- RAW01: 49 validated public Camera Raw fields. Real Smart Object tests cover HSL, tone/channel curves, grading, detail and grain/vignette groups; verify edited pixels, intact alpha, stored params, shallow patch persistence and exact undo. Results do not certify every parameter in isolation.
+- GEOMETRY01: native dimensions, quadrant/pixel transforms, resize modes, nested-layer limits, deliberate keep-pixels crop/reopen and layer property operations were verified. Post-resize comparison rejects a preceding different document size; a cropped editable source must not be used as a redaction.
+- MASK02: separate native engine matches combined pixel/vector render alpha byte for byte at 8-bit precision (density, feather, invert and disabled states). Independent tests cover original-content alpha, adjustment layers, large exact-size crops, read-only identity/revision and invalid targets. Effective coverage is not final composite or effective smart-filter coverage.
+
+Final integrated suite: **66/66 passed** against real CLI and static pinned audit when the documented environment paths were populated.

@@ -15,7 +15,11 @@ from masks import planes, mask_native_region
 from probe import sample
 from stdio import Rejected, serve
 
+import camera_raw
+import effective_masks
 import discovery
+import geometry_tools
+import tonal
 import vision
 import monitor
 import workflow
@@ -27,13 +31,6 @@ RAW = "filter.cameraRaw"
 UPDATE = "layer.smartFilter.setParams"
 TOGGLE = "layer.smartFilter.setVisible"
 MOVE_FILTER = "layer.smartFilter.move"
-RAW_RANGES = {k: (-100, 100) for k in (
-    "temperature", "tint", "contrast", "highlights", "shadows", "whites", "blacks",
-    "texture", "clarity", "dehaze", "vibrance", "saturation", "curveHighlights", "curveLights",
-    "curveDarks", "curveShadows", "vignetteAmount")}
-RAW_RANGES.update(exposure=(-5, 5), noiseLuminance=(0, 100), noiseColor=(0, 100),
-                  grainAmount=(0, 100), sharpenAmount=(0, 150))
-RAW_FORM = " / ".join(f'{k}:{lo}..{hi}' for k,(lo,hi) in RAW_RANGES.items())
 RECT = "select.rect"
 LASSO = "select.lasso"
 SKY = "select.sky"
@@ -47,6 +44,8 @@ MASK_CREATE = {"layer.layerMask.revealAll", "layer.layerMask.hideAll"} | MASK_FR
 MASK_EXISTING = {"layer.layerMask.enabled", "layer.layerMask.delete"}
 SELECTION_SHAPE = {"select.modify.expand", "select.modify.contract", "select.modify.feather"}
 ACTIONS = {
+    **tonal.ACTIONS,
+    **geometry_tools.ACTIONS,
     RECT: "x,y,width,height integer pixels, optional feather 0..64 px",
     LASSO: "3..256 document-coordinate pairs; optional mode, feather 0..64 px, antiAlias boolean",
     SKY: "native sky selection; optional threshold and softness 0..100, mode and sampleAllLayers",
@@ -64,8 +63,8 @@ ACTIONS = {
     CURVES: "points/red/green/blue: independent lists of 2..19 [x,y] integer pairs 0..255, ascending x",
     SMART: "no parameters, pixel layer without selection",
     BLUR: "radius: 0.1..1000 px, smart object only",
-    RAW: "Smart object only. Supported verified numeric parameters: " + RAW_FORM,
-    UPDATE: "index and radius (Gaussian) or verified numeric Camera Raw parameters",
+    RAW: "Smart object only. Supported Camera Raw parameters: " + camera_raw.FORM,
+    UPDATE: "index and radius (Gaussian) or Camera Raw parameters; nested Camera Raw groups replace that complete group",
     TOGGLE: "index and visible boolean",
     MOVE_FILTER: "index and to, zero-based existing filter slots; index and to must differ",
     "edit.undo": "no parameters",
@@ -87,6 +86,7 @@ def definitions():
     return [
         observe_tool("inspect_region", "Return a native-resolution PNG crop from the current rendered revision.", view | region),
         observe_tool("inspect_mask", "Return a native-resolution raw U8 mask crop, not effective render coverage.", view | region | {"label": {"type": "string"}}),
+        observe_tool("inspect_effective_mask", "Return layer mask coverage rendered by a separate native engine; excludes ancestors, filters, opacity and layer pixels.", view | region | {"layer": {"type": "integer"}}),
         observe_tool("analyze_image", "Compute per-channel histograms and clipping on decoded current PNG pixels.", view),
         observe_tool("compare_last_edit", "Compare actual pixels of the current render to its last observed predecessor.", view),
         observe_tool("list_history", "Return engine history for the current revision.", view),
@@ -108,6 +108,10 @@ def require(ok, msg="Invalid command parameters"):
 
 def parameters(command, p, state, active):
     require(isinstance(p, dict) and command in ACTIONS)
+    if command in tonal.ACTIONS:
+        return tonal.parameters(command, p, state, active)
+    if command in geometry_tools.ACTIONS:
+        return geometry_tools.parameters(command, p, state, active)
     if command == RECT:
         require({"x", "y", "width", "height"} <= p.keys() <= {"x", "y", "width", "height", "feather"})
         require(all(type(x) is int for x in p.values()))
@@ -203,10 +207,11 @@ def parameters(command, p, state, active):
             target = active["smartFilters"][index]["command"]
             p = {k: v for k, v in p.items() if k != "index"}
         require(target in (BLUR, RAW))
-        ranges = {"radius": (0.1, 1000)} if target == BLUR else RAW_RANGES
-        require(p and p.keys() <= ranges.keys() and
-                all(type(value) in (int, float) and ranges[k][0] <= value <= ranges[k][1]
-                    for k,value in p.items()))
+        if target == BLUR:
+            require(p.keys() == {"radius"} and type(p["radius"]) in (int, float)
+                    and 0.1 <= p["radius"] <= 1000)
+        else:
+            camera_raw.validate(p)
         if command == UPDATE:
             return {"index": index, "params": p}
     else:
@@ -225,6 +230,7 @@ class Editor:
         self.document = secrets.token_hex(12)
         self.seen = {}
         self.previous = self.last = self.observed_revision = self.last_diff = None
+        self.observed_document_size = None
         self.blocked = True
         if source is None:
             dest = engine.src / f"source-{self.document}.png"
@@ -295,7 +301,8 @@ class Editor:
         diff = self.last_diff
         if self.observed_revision != state["revision"]:
             diff = None
-            if self.previous is not None and self.previous.size == current.size:
+            if (self.previous is not None and self.previous.size == current.size
+                    and self.observed_document_size == size):
                 diff = vision.compare_versions(self.previous, current, document_size=size)
                 changed = diff["changed_xywh"]
         elif self.previous is not None:
@@ -319,13 +326,14 @@ class Editor:
             info[key] = state[key]
         self.previous = current
         self.observed_revision = state["revision"]
+        self.observed_document_size = size
         self.last_diff = diff
         self.blocked = False
         return {"content": [{"type": "text", "text": json.dumps(info)}, *frames]}
 
     def view(self, name, args):
-        region = ("x", "y", "width", "height") if name in ("inspect_region","inspect_mask") else ()
-        extra = {"label"} if name == "inspect_mask" else set()
+        region = ("x", "y", "width", "height") if name in ("inspect_region","inspect_mask","inspect_effective_mask") else ()
+        extra = {"label"} if name == "inspect_mask" else {"layer"} if name == "inspect_effective_mask" else set()
         require(isinstance(args, dict) and args.keys() == {"document", "revision", *region} | extra)
         require(args["document"] == self.document, "Wrong document")
         state = self.state()
@@ -351,6 +359,13 @@ class Editor:
                                                  *(args[k] for k in region)))
                 data = {"label": label, "xywh": [args[k] for k in region],
                         "representation": "raw_u8", "effective_mask": "not_observed"}
+            elif name == "inspect_effective_mask":
+                require(type(args["layer"]) is int and args["layer"] > 0, "Invalid mask layer")
+                data, frame = effective_masks.effective_mask_region(
+                    self.engine.cli, self.engine.dst / self.engine_path, state, args["layer"],
+                    *(args[k] for k in region))
+                require(self.state() == state, "Document changed while inspecting mask")
+                frames.append(frame)
             elif name == "analyze_image":
                 data = vision.analyze_image(self.previous, document_size=size)
             elif name == "compare_last_edit":
@@ -418,7 +433,7 @@ class Editor:
             return self.workflow.call(self, name, args)
         if name in discovery.NAMES:
             return discovery.call(self.engine, name, args, ACTIONS)
-        if name in ("inspect_region", "inspect_mask", "analyze_image", "compare_last_edit", "list_history"):
+        if name in ("inspect_region", "inspect_mask", "inspect_effective_mask", "analyze_image", "compare_last_edit", "list_history"):
             return self.view(name, args)
         if name == "inspect_document" and args == {}:
             require(not self.workflow.paused, "Editor paused; resume the session before observing")

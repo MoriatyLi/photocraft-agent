@@ -10,6 +10,7 @@ Use newline-delimited JSON-RPC 2.0 over stdio with MCP initialize/initialized. T
 | edit_and_observe | layer, request, command, params | apply exactly one approved edit, validate expected document/revision/active layer. Top-level image blocks are labeled in the `frames` array in matching order |
 | inspect_region | x, y, width, height | native-size composite crop; PNG, never a blown-up proxy |
 | inspect_mask | same region + label from `mask_info` | exact grayscale raw raster-mask crop; vector-only records expose paths, not a substitute grayscale |
+| inspect_effective_mask | same region + layer ID | isolated native 8-bit pixel/vector mask coverage; not original alpha, blend coverage, or final document composite |
 | analyze_image / compare_last_edit | none | RGB + alpha histogram or change pixel count and box; coordinates refer to the labeled rendered frame |
 | list_history | none | current engine history and undo status |
 | create_checkpoint / restore_checkpoint | request; restore requires checkpoint | original native snapshot hash, reopened pixel check (full or explicitly proxy), next revision on restore |
@@ -22,4 +23,8 @@ Use newline-delimited JSON-RPC 2.0 over stdio with MCP initialize/initialized. T
 
 `paint.stroke` accepts a bounded native XY pressure path on the active pixel layer or its existing raster mask, with normal mode, explicit RGB color, and controlled size, hardness, flow and opacity. Custom tips, tilt, wheel and clone/heal are not exposed.
 
-Mask metadata describes saved raw planes (and flags); no effective-mask raster is fabricated. Red overlay marks low raw coverage, not a promise that all red pixels are unaffected. Histogram endpoints are code-value counts, not proof of clipped sensor data. Layer names, project paths or editable originals are not fit for public logging.
+`inspect_mask` returns the stored plane; `inspect_effective_mask` asks the pinned native engine to rasterize saved pixel/vector masks onto a disposable opaque layer, then reads alpha. It preserves mask density, feather, invert and enable flags but excludes original layer content alpha, ancestor masks/clipping, opacity/blending, selection, effects and smart filters. A layer without a supported mask is rejected.
+
+`layer.setAdjustment` edits a supported active adjustment layer without baking pixels, and can patch curves, levels, exposure, brightness/contrast, vibrance, hue/saturation, color balance and photo filter. The neutral-gray point uses sampled pixels, not Kelvin. For Camera Raw, query `describe_command` for field names and units. HSL arrays contain eight channels in red/orange/yellow/green/aqua/blue/purple/magenta order; give whole nested controls (e.g. complete grading wheel). Parameter availability is not evidence of every photographic effect.
+
+Canvas edits use the current document's top-left coordinate system. Resize/quarter-turn/flip/crop are document-wide; dimensions and prior region coordinates may change. Crop retains out-of-canvas pixels in the editable project (not safe redaction) and clears selection. Dimension changes invalidate cross-frame comparisons. Layer selection is a revision-changing command with a distinct explicit destination layer id. Red overlay marks low raw coverage, not a promise that all red pixels are unaffected. Histogram endpoints are code-value counts, not proof of clipped sensor data. Layer names, project paths or editable originals are not fit for public logging.

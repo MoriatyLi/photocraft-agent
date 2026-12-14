@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1 expansion • 2026-12-14
+
+- Add native isolated pixel/vector mask coverage (density, feather, invert/disable), separate from original pixels and final compositing.
+- Add seven native non-destructive tonal adjustment types and patches for them and curves; expose 49 schema-validated public Camera Raw parameters on Smart Objects.
+- Add bounded document resizing, retained-pixel crop, quarter turns/flips and basic top-level layer controls. Reset cross-frame comparisons when document dimensions change.
+
 ## 0.1 development • 2026-12-14
 
 - Pin PhotoCraft 0.10.0, validate Codex native PNG round-trip, correct 0.10.0 launch syntax; independently validate Antigravity CLI native PNG vision, 3/3.

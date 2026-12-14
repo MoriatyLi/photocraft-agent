@@ -1,13 +1,13 @@
 # State — PhotoCraft Agent
 
-**Milestone:** runnable Windows alpha on the real-origin development branch. P0 gate passed via Codex, P1 inventory and P2–P5 subsets implemented. Not a full coverage or production release.
+**Milestone:** runnable Windows alpha on the real-origin development branch. P0 native gate passed independently in Codex CLI and Antigravity CLI; P1 inventory and P2–P5 subsets implemented. The editor now gates 44 commands. Not a full coverage or production release.
 
 | Phase | Current evidence | Next |
 |---|---|---|
 | P0 | Codex CLI and Antigravity CLI native V02 both 3/3 with exact restoration. | Optional separate Antigravity desktop UI validation. |
 | P1 | Runtime registry, pinned Rust/menu reverse audit, seven sampled states, coverage table. | Resolve remaining menu classifications and parameter constraints, establish denominators. |
-| P2 | Serialized pinned engine, identity/revision/write guard, curated layers/selections/masks/curves/smart-filter calls; real integration tests. | Advanced brush dynamics, remaining filters, targeted multi-layer/multi-document rules. |
-| P3 | Real PNGs, precise local crops, raw mask gray/overlay and vector metadata; labeled proxy, histograms and diff. | Effective composite masks, native ROI, further color/depth types. |
+| P2 | Serialized pinned engine, identity/revision/write guard, curated layers/selections/masks/curves/smart-filter calls; seven additional adjustment types, resize/crop/rotation and expanded Camera Raw. | Advanced brush dynamics, remaining filters, targeted multi-layer/multi-document rules. |
+| P3 | Real PNGs, precise local crops, raw mask gray/overlay, vector metadata and isolated pixel/vector coverage; labeled proxy and histograms. | Context-dependent final composite masks, effective smart-filter masks, native ROI, further color/depth types. |
 | P4 | Verified native snapshots, named forks, recovery, isolated manual handoff simulation and safe no-overwrite export. | Real desktop handoff, carry session history across restarts without replay, model-directed tune/compare/restore loops. |
 | P5 | Local optional monitor, five CPU measurements per size, 24 MP / oversized preview tests, dependency/config examples. | Clean-host installer verification, GPU comparison, soak/cancel stress and formal release. |
 
