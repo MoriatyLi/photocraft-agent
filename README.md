@@ -1,15 +1,27 @@
 # PhotoCraft Agent
 
-让多模态 Agent 在后台直接编辑 PhotoCraft 文档，并在每一步看到实际渲染结果。
+可运行的 Windows alpha：通过 MCP 驱动真实 PhotoCraft 无界面引擎，不模拟点击、不截屏。每次可见编辑返回版本绑定的 PNG；大图预览标明缩放，区域观察返回 1:1 像素。
 
-**当前阶段 · 执行规划**　尚未发布可运行的 MCP 服务。独立项目，基于 [PhotoCraft](https://github.com/storytold/photocraft) 的自动化接口设计。
+## 快速开始
 
-## 开发入口
+1. 使用 [PhotoCraft v0.10.0](https://github.com/storytold/photocraft/tree/8407d9ccb125af52944fca9d228383459f94aaef) 的 `photocraft-cli`（提交 `8407d9ccb`），并安装 Python 3.12+。更高版本不能直接替换这个二进制。
+2. 运行 `py -3 -m pip install -r requirements.txt`。优先使用虚拟环境。已有 Pillow 12 的 Windows 测试机可通过 Node 24+ 的 Zstd 回退运行，无需全局改动。
+3. 参照 [Codex](examples/codex.toml) / [Antigravity](examples/antigravity-mcp.json) 配置。先接 `probe.py`，验证本客户端收到真实图片，再切换 `editor.py`。正式编辑时第三个参数传本地 RGB8 PNG、JPEG 或 Pcraft 文件（单个文档，最多 36 MP）；不传则为合成色块。启动文件会先复制，编辑和导出不覆盖输入。
+4. [视觉盲测与复现](docs/client-probe.md) | [API](docs/api-reference.md) | [兼容性](docs/compatibility.md) | [测试报告](docs/test-report.md)。
 
-- [执行规划](EXECUTION_PLAN.md) 说明架构、开发顺序、验收门槛和故障处置。
-- [功能覆盖表](docs/coverage.csv) 记录编辑能力、参数、调用路径和证据，初始条目均待验证。
-- [验收用例](docs/acceptance.md) 包含首次图像回传实验、蒙版保护、版本回退和人工接管。
+PowerShell 本地回归：
 
-先做 **P0**。用同一个常驻会话打开合成测试图，执行一次可逆编辑，把真实 PNG 交给模型判断，再恢复并核对像素。分别记录 Codex 与 Antigravity 的实际结果。
+```powershell
+$env:PHOTOCRAFT_CLI = 'D:\photocraft-cli.exe'
+py -3 -B audit.py $env:PHOTOCRAFT_CLI
+py -3 -B -m unittest discover -v
+```
 
-原片、工程、截图、日志、密钥和本机配置留在本地。只提交脱敏后的测试摘要。
+## 范围
+
+- Codex 真实原生 MCP 盲测 3/3；Antigravity 未完成等价验证。
+- 支持受限的图层/选区/蒙版、智能对象、曲线及智能滤镜，包含真实像素预览、局部检查、分支/恢复、暂停交接和独立的本机只读监控。
+- 查到引擎命令**不等于**能从编辑入口安全执行。完整覆盖、有效蒙版与高级工具仍需验证，见 [能力审计](docs/capability-audit.md)、[覆盖表](docs/coverage.csv) 和 [已知限制](docs/known-issues.md)。
+- 原片、工程、测试图和调试日志留在 `.gitignore` 中的本地目录；切勿仅凭部署在本机，就默认外部模型不会接收到预览。
+
+其他入口：[任务状态](TASK_STATE.md) · [架构](ARCHITECTURE.md) · [路线图](ROADMAP.md) · [正式验收](docs/acceptance.md)。

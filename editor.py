@@ -1,0 +1,441 @@
+"""Small, single-document MCP editor backed by one PhotoCraft serve process."""
+import hashlib
+import json
+import re
+import secrets
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+from PIL import Image
+
+from engine import Session, pixels, EngineError, TransportError
+from masks import planes, mask_native_region
+from probe import sample
+from stdio import Rejected, serve
+
+import discovery
+import vision
+import monitor
+import workflow
+
+CURVES = "layer.newAdjustmentLayer.curves"
+SMART = "layer.smartObjects.convertToSmartObject"
+BLUR = "filter.blur.gaussianBlur"
+RAW = "filter.cameraRaw"
+UPDATE = "layer.smartFilter.setParams"
+TOGGLE = "layer.smartFilter.setVisible"
+MOVE_FILTER = "layer.smartFilter.move"
+RAW_RANGES = {k: (-100, 100) for k in (
+    "temperature", "tint", "contrast", "highlights", "shadows", "whites", "blacks",
+    "texture", "clarity", "dehaze", "vibrance", "saturation", "curveHighlights", "curveLights",
+    "curveDarks", "curveShadows", "vignetteAmount")}
+RAW_RANGES.update(exposure=(-5, 5), noiseLuminance=(0, 100), noiseColor=(0, 100),
+                  grainAmount=(0, 100), sharpenAmount=(0, 150))
+RAW_FORM = " / ".join(f'{k}:{lo}..{hi}' for k,(lo,hi) in RAW_RANGES.items())
+RECT = "select.rect"
+LASSO = "select.lasso"
+SKY = "select.sky"
+DUPLICATE = "layer.duplicate"
+RENAME = "layer.renameLayer"
+SELECTION_MODES = {"replace", "add", "subtract", "intersect"}
+MASK_PROPERTIES = "layer.layerMask.edit"
+MASK_FROM_SELECTION = {"layer.layerMask.revealSelection", "layer.layerMask.hideSelection"}
+MASK_CREATE = {"layer.layerMask.revealAll", "layer.layerMask.hideAll"} | MASK_FROM_SELECTION
+MASK_EXISTING = {"layer.layerMask.enabled", "layer.layerMask.delete"}
+SELECTION_SHAPE = {"select.modify.expand", "select.modify.contract", "select.modify.feather"}
+ACTIONS = {
+    RECT: "x,y,width,height integer pixels, optional feather 0..64 px",
+    LASSO: "3..256 document-coordinate pairs; optional mode, feather 0..64 px, antiAlias boolean",
+    SKY: "native sky selection; optional threshold and softness 0..100, mode and sampleAllLayers",
+    DUPLICATE: "optional name; duplicate selected layer inside the same document",
+    RENAME: "name: short printable layer name",
+    "select.deselect": "no parameters",
+    "select.inverse": "no parameters; requires a selection",
+    **{cmd: "radius in pixels: 0.1..1000 feather or 1..500 expand/contract; optional applyAtCanvasBounds boolean"
+       for cmd in sorted(SELECTION_SHAPE)},
+    **{cmd: "no parameters; selected layer only; creates a pixel mask" for cmd in sorted(MASK_CREATE)},
+    "layer.layerMask.enabled": "no parameters; toggles the selected layer pixel mask",
+    "layer.layerMask.delete": "no parameters; deletes the selected layer pixel mask without applying it",
+    MASK_PROPERTIES: "density 0..100 percent and/or feather 0..1000 pixels on existing pixel mask",
+    CURVES: "points/red/green/blue: independent lists of 2..19 [x,y] integer pairs 0..255, ascending x",
+    SMART: "no parameters, pixel layer without selection",
+    BLUR: "radius: 0.1..1000 px, smart object only",
+    RAW: "Smart object only. Supported verified numeric parameters: " + RAW_FORM,
+    UPDATE: "index and radius (Gaussian) or verified numeric Camera Raw parameters",
+    TOGGLE: "index and visible boolean",
+    MOVE_FILTER: "index and to, zero-based existing filter slots; index and to must differ",
+    "edit.undo": "no parameters",
+}
+
+
+def definitions():
+    fields = {"document": {"type": "string"}, "revision": {"type": "integer"},
+              "layer": {"type": "integer"}, "request": {"type": "string", "minLength": 1},
+              "command": {"type": "string", "enum": list(ACTIONS)},
+              "params": {"type": "object"}}
+    view = {"document": {"type": "string"}, "revision": {"type": "integer"}}
+    region = {k: {"type": "integer", "minimum": 0 if k in ("x","y") else 1}
+              for k in ("x", "y", "width", "height")}
+    def observe_tool(name, description, props):
+        return {"name": name, "description": description,
+                "inputSchema": {"type": "object", "properties": props,
+                                "required": list(props), "additionalProperties": False}}
+    return [
+        observe_tool("inspect_region", "Return a native-resolution PNG crop from the current rendered revision.", view | region),
+        observe_tool("inspect_mask", "Return a native-resolution raw U8 mask crop, not effective render coverage.", view | region | {"label": {"type": "string"}}),
+        observe_tool("analyze_image", "Compute per-channel histograms and clipping on decoded current PNG pixels.", view),
+        observe_tool("compare_last_edit", "Compare actual pixels of the current render to its last observed predecessor.", view),
+        observe_tool("list_history", "Return engine history for the current revision.", view),
+        observe_tool("export_document", "Write a new PNG or native Pcraft inside the private output folder; never overwrite.", view | {"name": {"type": "string"}}),
+        {"name": "inspect_document", "description": "Read current state and actual PNGs; large renders may be labeled proxies. "
+         "Raw mask overlays mark low coverage in red; not an effective-render mask.",
+         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
+        {"name": "edit_and_observe", "description": "One edit. Use document, revision and layer "
+         "from the last observation and a fresh request id. " + json.dumps(ACTIONS),
+         "inputSchema": {"type": "object", "properties": fields, "required": list(fields),
+                         "additionalProperties": False}},
+    ] + discovery.definitions() + workflow.definitions()
+
+
+def require(ok, msg="Invalid command parameters"):
+    if not ok:
+        raise Rejected(msg)
+
+
+def parameters(command, p, state, active):
+    require(isinstance(p, dict) and command in ACTIONS)
+    if command == RECT:
+        require({"x", "y", "width", "height"} <= p.keys() <= {"x", "y", "width", "height", "feather"})
+        require(all(type(x) is int for x in p.values()))
+        for pos, length in (("x", "width"), ("y", "height")):
+            require(0 <= p[pos] < p[pos] + p[length] <= state[length])
+        require(0 <= p.get("feather", 0) <= 64)
+    elif command == LASSO:
+        require({"points"} <= p.keys() <= {"points", "mode", "feather", "antiAlias"})
+        pts, feather = p["points"], p.get("feather", 0)
+        require(isinstance(pts, list) and 3 <= len(pts) <= 256)
+        for pair in pts:
+            require(isinstance(pair, list) and len(pair) == 2 and
+                    all(type(v) in (float, int) for v in pair) and
+                    0 <= pair[0] <= state["width"] and 0 <= pair[1] <= state["height"])
+        require(len({tuple(pair) for pair in pts}) >= 3 and type(feather) in (float, int)
+                and 0 <= feather <= 64 and type(p.get("antiAlias", True)) is bool)
+        require(isinstance(p.get("mode", "replace"), str) and p.get("mode", "replace") in SELECTION_MODES)
+    elif command == SKY:
+        require(p.keys() <= {"mode", "sampleAllLayers", "threshold", "softness"})
+        require(isinstance(p.get("mode", "replace"), str) and p.get("mode", "replace") in SELECTION_MODES)
+        require(type(p.get("sampleAllLayers", True)) is bool and
+                all(type(p[k]) in (int, float) and 0 <= p[k] <= 100
+                    for k in ("threshold", "softness") if k in p))
+    elif command in (DUPLICATE, RENAME):
+        require(p.keys() <= {"name"} and (command != RENAME or "name" in p))
+        if "name" in p:
+            require(isinstance(p["name"], str) and 0 < len(p["name"].strip()) <= 96
+                    and p["name"].isprintable(), "Invalid layer name")
+    elif command in SELECTION_SHAPE:
+        require(state["hasSelection"], "Make a selection first")
+        low, high = (.1, 1000) if command.endswith(".feather") else (1, 500)
+        require({"radius"} <= p.keys() <= {"radius", "applyAtCanvasBounds"} and
+                type(p["radius"]) in (int, float) and low <= p["radius"] <= high)
+        require(type(p.get("applyAtCanvasBounds", False)) is bool)
+    elif command == MASK_PROPERTIES:
+        require(active["hasMask"], "Selected layer has no pixel mask")
+        ranges = {"density": 100, "feather": 1000}
+        require(p and p.keys() <= ranges.keys() and
+                all(type(value) in (int, float) and 0 <= value <= ranges[k] for k, value in p.items()))
+    elif command in MASK_CREATE | MASK_EXISTING:
+        require(not p, "This mask command accepts no parameters")
+        require(active["hasMask"] == (command in MASK_EXISTING),
+                "Mask creation requires no existing mask; other mask operations require one")
+        if command in MASK_FROM_SELECTION:
+            require(state["hasSelection"], "Make a selection first")
+    elif command == CURVES:
+        require(p and p.keys() <= {"points", "red", "green", "blue"})
+        for points in p.values():
+            require(isinstance(points, list) and 2 <= len(points) <= 19)
+            last = -1
+            for pair in points:
+                require(isinstance(pair, list) and len(pair) == 2 and
+                        all(type(v) is int and 0 <= v <= 255 for v in pair) and pair[0] > last)
+                last = pair[0]
+    elif command in (BLUR, RAW, UPDATE, TOGGLE, MOVE_FILTER):
+        require(active["kind"] == "Smart Object", "Convert a pixel layer to a smart object first")
+        target = command
+        if command in (UPDATE, TOGGLE, MOVE_FILTER):
+            index = p.get("index")
+            require(type(index) is int and 0 <= index < len(active["smartFilters"]))
+            if command == MOVE_FILTER:
+                require(p.keys() == {"index", "to"} and type(p["to"]) is int and
+                        0 <= p["to"] < len(active["smartFilters"]) and p["to"] != index)
+                return p
+            if command == TOGGLE:
+                require(p.keys() == {"index", "visible"} and type(p["visible"]) is bool)
+                return p
+            target = active["smartFilters"][index]["command"]
+            p = {k: v for k, v in p.items() if k != "index"}
+        require(target in (BLUR, RAW))
+        ranges = {"radius": (0.1, 1000)} if target == BLUR else RAW_RANGES
+        require(p and p.keys() <= ranges.keys() and
+                all(type(value) in (int, float) and ranges[k][0] <= value <= ranges[k][1]
+                    for k,value in p.items()))
+        if command == UPDATE:
+            return {"index": index, "params": p}
+    else:
+        require(not p)
+        if command == SMART:
+            require(active["kind"] == "Pixel" and not state["hasSelection"])
+    return p
+
+
+class Editor:
+    def __init__(self, engine, source=None):
+        self.engine = engine
+        self.monitor_root = engine.root
+        self.workflow = workflow.Workflow(engine.root)
+        self.revision_offset = 0
+        self.document = secrets.token_hex(12)
+        self.seen = {}
+        self.previous = self.last = self.observed_revision = self.last_diff = None
+        self.blocked = True
+        if source is None:
+            dest = engine.src / f"source-{self.document}.png"
+            sample(dest)
+        else:
+            source = Path(source)
+            require(source.is_file() and source.stat().st_size <= 180_000_000,
+                    "Use a local PNG, JPEG, or native Pcraft file no larger than 180 MB")
+            if source.suffix.casefold() == ".pcraft":
+                # Only explicit operator CLI startup accepts files, never MCP request paths.
+                ext = "pcraft"
+            else:
+                with Image.open(source, formats=["PNG", "JPEG"]) as im:
+                    require(im.mode == "RGB" and im.width * im.height <= vision.MAX_EXPORT_PIXELS
+                            and getattr(im, "n_frames", 1) == 1, "Use one RGB8 frame at up to 36 MP")
+                    if im.format == "PNG":
+                        with source.open("rb") as data:
+                            require(data.read(26)[24:26] == b"\x08\x02", "Use 8-bit RGB PNG")
+                    im.load()
+                    ext = "png" if im.format == "PNG" else "jpg"
+            dest = engine.src / f"source-{self.document}.{ext}"
+            shutil.copyfile(source, dest)
+        self.engine_path = dest.name
+        opened = engine.call("doc.open", path=dest.name)
+        require(opened["index"] == 0 and not opened["warnings"], "Unverified document open")
+        initial = self.state()
+        require(initial["mode"] == "Rgb" and initial["depth"] == 8
+                and 0 < initial["width"] * initial["height"] <= vision.MAX_EXPORT_PIXELS,
+                "Use RGB8 projects up to 36 MP")
+
+    def state(self):
+        session = self.engine.call("session.list")
+        require(len(session["documents"]) == 1 and session["active"] == 0, "Unexpected document")
+        summary = session["documents"][0]
+        state = self.engine.call("doc.inspect")
+        require(summary.get("path") == state.get("path") == self.engine_path
+                and summary.get("revision") == state.get("revision"), "Document identity changed")
+        state["native_revision"] = state["revision"]
+        state["revision"] += self.revision_offset
+        return state
+
+    def render(self, *, engine=None, state=None):
+        engine = engine or self.engine
+        state = state or self.state()
+        limit = max(state["width"], state["height"])
+        sides = (0, 1536, 1024, 768) if limit <= 1536 else (1536, 1024, 768)
+        last = None
+        for side in sides:
+            try:
+                return engine.render(side) if side else engine.render()
+            except TransportError:
+                raise
+            except EngineError as exc:
+                if not any(x in str(exc).casefold() for x in ("exceeds", "too large", "preview png")):
+                    raise
+                last = exc
+        raise EngineError("Render exceeded preview budget at all sizes") from last
+
+    def observe(self):
+        self.blocked = True
+        state = self.state()
+        frame = self.render(state=state)
+        current = pixels(frame)
+        size = (state["width"], state["height"])
+        require(current.width <= size[0] and current.height <= size[1],
+                "Unexpected preview size")
+        changed = None
+        diff = self.last_diff
+        if self.observed_revision != state["revision"]:
+            diff = None
+            if self.previous is not None and self.previous.size == current.size:
+                diff = vision.compare_versions(self.previous, current, document_size=size)
+                changed = diff["changed_xywh"]
+        elif self.previous is not None:
+            require(self.previous.tobytes() == current.tobytes(),
+                    "Pixels changed without a revision change")
+        name = f"{self.document}-v{state['revision']}.pcraft"
+        save = self.engine.call("doc.save", path=name)
+        require(save.get("path") == name, "Unexpected save path")
+        self.engine_path = name
+        labels, frames, mask_info = ["composite"], [frame], []
+        for label, gray, overlay in planes(self.engine.dst / name, state, current,
+                                          metadata=mask_info, allow_proxy=True):
+            labels.extend([label, label+"-overlay"])
+            frames.extend([gray, overlay])
+        require(self.state()["revision"] == state["revision"], "Revision changed during render")
+        info = {"document": self.document, "revision": state["revision"], "layer": state["activeLayer"],
+                "frames": labels, "changed_xywh": changed, "project": name, "warnings": save["warnings"],
+                "mask_info": mask_info, "render_size": list(current.size), "proxy": current.size != size,
+                "change_coordinates": "rendered frame, top-left"}
+        for key in ("width", "height", "mode", "depth", "layers", "selectionBounds", "history"):
+            info[key] = state[key]
+        self.previous = current
+        self.observed_revision = state["revision"]
+        self.last_diff = diff
+        self.blocked = False
+        return {"content": [{"type": "text", "text": json.dumps(info)}, *frames]}
+
+    def view(self, name, args):
+        region = ("x", "y", "width", "height") if name in ("inspect_region","inspect_mask") else ()
+        extra = {"label"} if name == "inspect_mask" else set()
+        require(isinstance(args, dict) and args.keys() == {"document", "revision", *region} | extra)
+        require(args["document"] == self.document, "Wrong document")
+        state = self.state()
+        rev = state["revision"]
+        require(type(args["revision"]) is int and args["revision"] == rev, "Stale revision")
+        require(not self.blocked and self.observed_revision == rev, "Inspect document first")
+        size = (state["width"], state["height"])
+        frames = []
+        try:
+            if name == "inspect_region":
+                if self.previous.size == size:
+                    data, frame = vision.inspect_region(self.previous, *(args[k] for k in region),
+                                                        document_size=size)
+                else:
+                    native = {**state, "revision": state["native_revision"]}
+                    data, frame = vision.inspect_engine_region(self.engine, native, *(args[k] for k in region))
+                    data["revision"] = rev
+                frames.append(frame)
+            elif name == "inspect_mask":
+                label = args["label"]
+                require(isinstance(label, str) and 1 <= len(label) <= 80, "Invalid mask label")
+                frames.append(mask_native_region(self.engine.dst / self.engine_path, state, label,
+                                                 *(args[k] for k in region)))
+                data = {"label": label, "xywh": [args[k] for k in region],
+                        "representation": "raw_u8", "effective_mask": "not_observed"}
+            elif name == "analyze_image":
+                data = vision.analyze_image(self.previous, document_size=size)
+            elif name == "compare_last_edit":
+                require(self.last_diff is not None, "No preceding same-size revision")
+                data = self.last_diff
+            else:
+                data = {k: state[k] for k in ("history", "canUndo") if k in state}
+        except ValueError as exc:
+            raise Rejected(str(exc)) from exc
+        note = {"document": self.document, "revision": rev, "observation": data}
+        return {"content": [{"type": "text", "text": json.dumps(note)}, *frames]}
+
+    def export(self, args):
+        require(isinstance(args, dict) and args.keys() == {"document", "revision", "name"})
+        require(args["document"] == self.document, "Wrong document")
+        require(not self.workflow.paused and not self.blocked, "Inspect an active session before export")
+        state = self.state()
+        require(type(args["revision"]) is int and args["revision"] == state["revision"]
+                == self.observed_revision, "Stale revision")
+        name = args["name"]
+        require(isinstance(name, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.(png|pcraft)", name),
+                "Use a short filename ending in .png or .pcraft; no directories")
+        dest = self.engine.dst / name
+        require(not dest.exists() and not dest.is_symlink(), "Export already exists")
+        tmp = self.engine.dst / f"export-{secrets.token_hex(12)}.png"
+        try:
+            warnings = []
+            if dest.suffix == ".png":
+                out = self.engine.call("doc.save", path=tmp.name)
+                warnings = out["warnings"]
+                src = tmp
+            else:
+                src = self.engine.dst / self.engine_path
+                require(src.suffix == ".pcraft" and src.is_file(), "No observed project snapshot")
+            require(self.state()["revision"] == state["revision"], "Revision changed during export")
+            digest = hashlib.sha256()
+            with src.open("rb") as f, dest.open("xb") as target:
+                try:
+                    while chunk := f.read(1024 * 1024):
+                        target.write(chunk)
+                        digest.update(chunk)
+                except BaseException:
+                    target.close()
+                    dest.unlink(missing_ok=True)
+                    raise
+        finally:
+            tmp.unlink(missing_ok=True)
+        body = {"name": name, "sha256": digest.hexdigest(), "warnings": warnings,
+                "document": self.document, "revision": state["revision"]}
+        return {"content": [{"type": "text", "text": json.dumps(body)}]}
+
+    def call(self, name, args):
+        previous, prior_revision = self.previous, self.observed_revision
+        result = self._call(name, args)
+        if self.observed_revision != prior_revision and self.previous is not None:
+            data = json.loads(result["content"][0]["text"])
+            if "frames" in data:
+                monitor.publish(self.monitor_root, data, self.previous, previous)
+        return result
+
+    def _call(self, name, args):
+        if name == "export_document":
+            return self.export(args)
+        if name in workflow.NAMES:
+            return self.workflow.call(self, name, args)
+        if name in discovery.NAMES:
+            return discovery.call(self.engine, name, args, ACTIONS)
+        if name in ("inspect_region", "inspect_mask", "analyze_image", "compare_last_edit", "list_history"):
+            return self.view(name, args)
+        if name == "inspect_document" and args == {}:
+            require(not self.workflow.paused, "Editor paused; resume the session before observing")
+            return self.observe()
+        require(name == "edit_and_observe" and isinstance(args, dict)
+                and args.keys() == {"document", "layer", "revision", "request", "command", "params"})
+        require(args["document"] == self.document, "Wrong document")
+        request = args["request"]
+        require(isinstance(request, str) and 0 < len(request) <= 128)
+        require(not self.workflow.paused, "Editor paused; resume the session before writing")
+        require(not self.blocked, "Inspect document before writing")
+        state = self.state()
+        if request in self.seen:
+            require(args == self.seen[request], "Request id conflict")
+            require(self.last and self.last[:2] == (request, state["revision"]),
+                    "Already attempted. Inspect document")
+            return self.last[2]
+        require(type(args["revision"]) is int and args["revision"] == state["revision"],
+                "Stale revision")
+        require(type(args["layer"]) is int and state["selectedLayers"] == [args["layer"]]
+                and args["layer"] == state["activeLayer"], "Wrong target layer")
+        layer = next(l for l in state["layers"] if l["id"] == args["layer"])
+        command = args["command"]
+        params = parameters(command, args["params"], state, layer)
+        catalog = {row["id"]: row for row in self.engine.call("engine.commands")}
+        require(command in catalog and catalog[command]["enabled"], "Command disabled in current state")
+        self.seen[request] = args
+        self.last = None
+        self.blocked = True
+        self.engine.execute(command, **params)
+        after = self.state()
+        require(after["revision"] > state["revision"], "No revision advance. Inspect state")
+        result = self.observe()
+        self.last = request, after["revision"], result
+        return result
+
+
+if __name__ == "__main__":
+    local = Path(__file__).resolve().parent / "local"
+    local.mkdir(exist_ok=True)
+    directory = tempfile.mkdtemp(prefix="session-", dir=local)
+    with Session(sys.argv[1], directory, "serve") as session:
+        editor = Editor(session, *sys.argv[2:])
+        try:
+            serve(editor.call, definitions, "photocraft-agent")
+        finally:
+            editor.engine.close()

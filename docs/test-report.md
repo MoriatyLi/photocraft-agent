@@ -1,0 +1,33 @@
+# Test report · Windows · 2026-12-14
+
+## V01 and V02
+
+Pinned executable: PhotoCraft CLI 0.10.0 (`8407d9ccb125af52944fca9d228383459f94aaef`), binary SHA-256 `109a13782578b03f56d7f3180b3729d9555ece5e936baeb5672ec2dcb28fbf51`. Headless CPU path; no window automation. V01 direct official MCP exposed 25 tools and found 918 command IDs. Dedicated roots rejected outside absolute and traversal reads, and opening synthetic RGB matched its decoded baseline. A machine oracle separately passed 3/3; this is protocol evidence, not native client evidence.
+
+**Codex V02 passed** with actual authenticated Codex CLI 0.177.4, GPT-6.3 Astra / High, one ephemeral synthetic-only MCP server, built-in tool review. Actual event records contained two PNG image blocks for every pair and three reply tool calls. The independent oracle decoded images and tested pixel, history, layer, active layer, selection and source restoration.
+
+| Round | Model answer | Edited pixel SHA-256 prefix | Restored pixel SHA-256 prefix |
+|---|---|---|---|
+| 1 | TR / blue | f2a0d1ff5a95 | e048c22da261 |
+| 2 | TL / magenta | bdaa5f9aca06 | e048c22da261 |
+| 3 | TL / green | 7ede18637a9b | e048c22da261 |
+
+Antigravity Desktop 2.40.0: installed, no equivalent headless CLI found locally, not connected for an independently witnessed three-round model test. No validation is borrowed from Codex.
+
+## Core, data and images
+
+- C01: live output and pinned Rust/UI index, seven document states, 918 unique engine ids. 146 were not enabled in those sampled states. See the audit for incomplete functionality/parameter denominators.
+- E01/E02: on-windowless real-engine tests rejected stale revision, wrong target and replacement document. Duplicate requests did not execute twice. On injected preview failure after actual write, edits stayed blocked and inspection recovered without replay. Queue tests covered concurrent calls, cancelled waiting requests and a dead transport.
+- V03: verified synthetic exact protected pixels, hard mask and feathered masks, raw bitmap and filter-mask tiles plus vector path metadata. No claim that raw and effective mask coincide.
+- V04: all five 768² crops for synthetic 24 MP matched the full-lossless engine reference, ~0.329–0.347 s from native temporary export. A 2048² high-entropy input exceeded the 5 MiB engine PNG cap at native and 1536 side; 1024 worked (~3.43 MB). The separate 4 MiB ROI PNG cap rejected an oversized crop; 768² passed.
+- R01/R02: independently tested snapshot reopen, stale/duplicate requests, corrupt candidate rejection, independent forks, exact small-file pixel proof, paused file handoff and re-import after a second headless writer changed a filter. Desktop manual handoff remains unvalidated.
+- P5 monitor: loopback/authentication, double opt-in pictures, metadata redaction, current-user DPAPI on Windows, Chrome reading real observations, editor continued when viewer closed.
+- A02: `bench.py`, five synthetic rectangular-fill samples per size, one cold start each. 512×384 median edit/RPC-render 1.1/5.9 ms, engine peak working set 28.9 MiB. 6000×4000 median 1.7/369.7 ms (1536×1024 preview), engine peak 295.9 MiB, full PNG export 269.1 ms. Cold startup ~110–113 ms. Not a production SLO, no GPU, monitor or model latency included.
+
+See `TASK_STATE.md` for A01 and remaining acceptance. No photographs, test images, keys or raw client transcripts are in the repository.
+
+## A01 — local Meili photograph
+
+The RGB8 JPEG case used the pinned CLI for all editing. Two workflows retained separate editable layers for underlying dawn balance, masked snow detail, sky adjustment and snow color. Both native files reopened with three mask-bearing layers and three smart filters, and independently exported exactly the same decoded 1920×1280 RGBA pixels as their deliverables. The saved branch returned to the natural version, the exact-size ridge crop rendered, and the input SHA-256 was unchanged. The two variants had equal visible channel endpoint counts (R 4,531; G/B 0); this is not proof of sensor highlight retention. Local previews were visually reviewed in Dot, not sent to Codex or Antigravity. Full CR3, PSD and autonomous tuning acceptance remain open.
+
+Final integrated suite: **42/42 passed** against real CLI and static pinned audit when the documented environment paths were populated.
