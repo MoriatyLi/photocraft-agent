@@ -61,4 +61,11 @@ BRUSH01: a real engine stroke changed pixels. A 100% pressure stroke was broader
 - GEOMETRY02: native arbitrary rotation and affine tests assert asymmetric pixel placement, interpolation, translate/shear/scale, document versus layer output geometry and exact undo. Guide, mask, lock, context and output-size guards are covered; projective transformations are not.
 - LAYER02: native groups and moves by identity, rejecting a locked Background and selecting a nested layer despite duplicate display names. Group structure survives checkpoint when the top-level group is selected. Moves preserve pixels and support native undo.
 
-Final integrated suite: **99/99 passed** against real CLI and static pinned audit when the documented environment paths were populated.
+## Perspective, linked masks, and nested repair
+
+- GEOMETRY03: bounded native four-corner perspective; independent inverse mapping matched a true trapezoid and off-origin bounds for nearest and bilinear. Tests reject bad winding, bad convexity, horizons, singular/excess-scale maps, padded output above the adapter budget and attempts to override source bounds. Undo restored original pixels.
+- MASKWARP01: native nearest-grid transforms on pixel-only, vector-only and combined masks. Translation, reflection, quarter turn and enlargement kept masks attached; density/feather properties persisted, and undo/reopen succeeded. Whole tile envelopes, including hidden extents, are budgeted. Disabled, unlinked, locked or changed snapshots fail before mutation; an editor-level test verifies valid and altered digest routes against actual mask coverage.
+- RETOUCH03: native clone, heal and three spot variants on guarded nested working layers, preserving exact regions outside a hard selection and the original base hash. Cross-layer sampling from nested groups and locked-child/ancestor edits are rejected without revision changes.
+- CHECKPOINT02: a native load that selected an ancestor instead of a single verified nested child was corrected only in the isolated candidate. Full structure and pixels were rechecked before the live session changed; no content mismatch was normalized.
+
+Final integrated suite: **113/113 passed** against real CLI and static pinned audit when the documented environment paths were populated.

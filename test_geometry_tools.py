@@ -73,6 +73,25 @@ class ParameterChecks(unittest.TestCase):
             with self.subTest(bounds=bounds), self.assertRaisesRegex(Rejected, "Warped layer"):
                 g._warp_budget(bounds, [1, 0, 0, 1, 1, 1], "nearest", (80, 80), layer=False)
 
+    def test_quad_winding_horizons_and_budget(self):
+        rect = [[0, 0], [12, 0], [12, 8], [0, 8]]
+        for q, message in (
+            (rect, "Identity"), (rect[::-1], "Order"), (rect[1:]+rect[:1], "Order"),
+            (rect[:2]+rect[2:][::-1], "Order"), (rect[:3]+rect[:1], "Order"),
+            ([[0, 0], [12, 3], [8, 8], [7, 4]], "convex"),
+            ([[5, 0], [6, 0], [12, 8], [0, 8]], "Forward projective horizon"),
+            ([[0, 0], [12, 0], [8, 8], [5, 8]], "Inverse projective horizon"),
+            ([[1, 1], [2, 1], [2, 7], [1, 7]], "scale limits"),
+            (rect[:3], "integer"), (rect+rect, "integer"), (None, "integer"),
+            *[([p]+rect[1:], "integer") for p in ([0, 0, 0], [True, 0], [0, 8.1],
+                                                   [0, float("nan")], [13, 0], [-1, 1])],
+        ):
+            with self.subTest(quad=q), self.assertRaisesRegex(Rejected, message):
+                g._quad_rect(q, [0, 0, 12, 8], [12, 8])
+        for w, h in ((6000, 6000), (16384, 100)):
+            with self.assertRaisesRegex(Rejected, "budget"):
+                g._quad_rect([[1, 0], [w-1, 0], [w, h], [0, h]], [0, 0, w, h], [w, h])
+
     def test_layer_boundaries(self):
         self.assertEqual(self.valid(g.SELECT, {"layer": 2}), {"layer": 2, "mode": "replace"})
         self.assertEqual(self.valid(g.PROPS, {"opacity": 0}), {"opacity": 0, "layer": 1})
@@ -198,6 +217,59 @@ class NativeGeometry(unittest.TestCase):
             self.restore()
         state, _ = self.apply(g.ANGLE, direction="ccw", angle=45, interpolation="nearest")
         self.assertEqual((state["width"], state["height"]), (15, 15))
+        self.restore()
+
+    def test_true_perspective_pixels_and_undo(self):
+        # Centred trapezoid: top width 8, bottom width 12. Unlike affine
+        # scaling the inverse compression factor depends on output row.
+        quad = [[2, 0], [10, 0], [12, 8], [0, 8]]
+        for interp in ("nearest", "bilinear"):
+            with self.subTest(interpolation=interp):
+                state, im = self.apply(g.AFFINE, quad=quad, interpolation=interp)
+                self.assertEqual(im.size, self.original.size)
+                self.assertEqual(state["layers"][0]["name"], "Layer 0")
+                count = 0
+                for y in range(8):
+                    for x in range(12):
+                        scale = 24/(16+y+.5)
+                        u, v = 6+(x+.5-6)*scale, (y+.5)*scale
+                        if interp == "nearest":
+                            expected = (self.original.getpixel((int(u), int(v))) if 0 <= u < 12
+                                        and 0 <= v < 8 else (0, 0, 0, 0))
+                        elif .5 <= u < 11.5 and .5 <= v < 7.5:
+                            # Bilinear interpolation reproduces the input RGB
+                            # ramps exactly away from partially covered edges.
+                            i, j = u-.5, v-.5
+                            expected = (round(i*19+3), round(j*29+1), round(i*5+j*11), 255)
+                        else:
+                            continue
+                        self.assertEqual(im.getpixel((x, y)), expected)
+                        count += 1
+                self.assertGreaterEqual(count, 50)
+                self.restore()
+                self.assertEqual(self.state()["layers"][0]["name"], "Background")
+
+    def test_quad_offset_layer_and_rejections(self):
+        quad = [[3, 1], [9, 1], [10, 7], [2, 7]]
+        args = dict(quad=quad, interpolation="nearest")
+        before = self.state()["revision"]
+        for bad in (dict(matrix=[1, 0, 0, 1, 0, 1]), dict(rect=[0, 0, 3, 1]), dict(target="mask"),
+                    dict(layer=1), dict(interpolation="bicubic"), dict(quad=quad[::-1])):
+            with self.subTest(bad=bad), self.assertRaises(Rejected):
+                self.apply(g.AFFINE, **(args | bad))
+        self.assertEqual(self.state()["revision"], before)
+        _, small = self.apply(g.AFFINE, matrix=[2/3, 0, 0, .75, 2, 1], interpolation="nearest")
+        self.assertEqual(self.state()["layers"][0]["bounds"], [2, 1, 8, 6])
+        _, moved = self.apply(g.AFFINE, **args)
+        self.assertEqual(moved.getpixel((2, 1))[3], 0)
+        self.assertEqual(moved.getpixel((3, 1)), small.getpixel((2, 1)))
+        self.assertEqual(moved.getpixel((9, 6)), small.getpixel((9, 6)))
+        self.e.execute("edit.undo")
+        self.assertEqual(pixels(self.e.render()), small)
+        self.restore()
+        self.apply(g.CROP, x=1, y=0, width=11, height=8)
+        with self.assertRaisesRegex(Rejected, "full layer bounds"):
+            self.apply(g.AFFINE, **args)
         self.restore()
 
     def test_warp_rejects_unsafe_state_and_parameters(self):

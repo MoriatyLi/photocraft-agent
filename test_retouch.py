@@ -5,10 +5,13 @@ import os
 import shutil
 import tempfile
 import unittest
+import zipfile
 
 from PIL import Image, ImageChops
 
 from engine import Session, pixels
+from layer_tree import hierarchy
+from masks import _document
 from retouch import CLONE, HEAL, SPOT, NEW, parameters
 from stdio import Rejected
 
@@ -80,6 +83,122 @@ class NativeRetouch(unittest.TestCase):
 
     def tearDown(self):
         self.assertEqual(hashlib.sha256(self.src.read_bytes()).digest(), self.digest)
+
+    def _nested_copy(self):
+        from editor import Editor
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        engine = self.enterContext(Session(CLI, root, "serve"))
+        app = Editor(engine, self.src)
+        token = {}
+        counter = 0
+
+        def edit(command=None, **params):
+            nonlocal counter
+            if command is None:
+                reply = app.call("inspect_document", {})
+            else:
+                counter += 1
+                args = {k: token[k] for k in ("document", "revision", "layer")}
+                reply = app.call("edit_and_observe", dict(args, request=f"nested-{counter}",
+                                                         command=command, params=params))
+            token.update(json.loads(reply["content"][0]["text"]))
+            return pixels(reply["content"][1])
+
+        original = edit()
+        base = token["layer"]
+        edit("layer.duplicate", name="Working copy")
+        child = token["layer"]
+        edit("layer.new.group", name="Retouch")
+        group = token["layer"]
+        edit("layer.select", layer=child)
+        edit("layer.moveTo", target=group, position="into")
+        self.assertEqual(token["layer"], child)
+        return app, edit, original, base, group, child
+
+    def test_nested_copy_five_modes_selection_undo_and_reopen(self):
+        app, edit, original, base, group, child = self._nested_copy()
+        edit("layer.select", layer=group)
+        edit("select.rect", x=84, y=40, width=12, height=16, antiAlias=False)
+        edit("layer.select", layer=child)
+        before = app.state()
+
+        def snapshot():
+            return app.engine.dst / app.engine_path
+
+        def stored():
+            with zipfile.ZipFile(snapshot()) as z:
+                doc, _ = _document(z, before)
+            return hierarchy(doc["layers"], stored=True)
+
+        old = stored()
+        modes = [(HEAL, SAMPLED)] + [(SPOT, dict(STROKE, type=t)) for t in SPOTS] + [(CLONE, SAMPLED)]
+        for command, settings in modes:
+            with self.subTest(command=command, mode=settings.get("type")):
+                after = edit(command, **settings)
+                state = app.state()
+                self.assertEqual(state["activeLayer"], child)
+                self.assertEqual(state["selectionBounds"], [84, 40, 12, 16])
+                self.assertEqual(state["layers"], before["layers"])
+                new = stored()
+                self.assertEqual(new[base], old[base])
+                self.assertEqual(new[child][1:], ((group,), 0))
+                self.assertNotEqual(new[child][0]["content"], old[child][0]["content"])
+                box = ImageChops.difference(original, after).getbbox(alpha_only=False)
+                self.assertTrue(box and box[0] >= 84 and box[1] >= 40 and box[2] <= 96 and box[3] <= 56)
+                center = after.getpixel((86, 48))
+                self.assertNotEqual(center, original.getpixel((86, 48)))
+                if command == CLONE:
+                    self.assertEqual(center, original.getpixel((32, 48)))
+                    shutil.copyfile(snapshot(), self.s.src / "nested.pcraft")
+                    self.s.call("doc.open", path="nested.pcraft")
+                    self.assertEqual(pixels(self.s.render()).tobytes(), after.tobytes())
+                    reopened = hierarchy(self.s.call("doc.inspect")["layers"])
+                    self.assertEqual(reopened[child][1:], ((group,), 0))
+                    self.s.execute("layer.hideLayers", layer=group)
+                    self.assertEqual(pixels(self.s.render()).tobytes(), original.tobytes())
+                elif command == HEAL:
+                    self.assertNotEqual(center, original.getpixel((32, 48)))
+                self.assertEqual(edit("edit.undo").tobytes(), original.tobytes())
+                self.assertEqual(stored()[child], old[child])
+
+    def test_nested_protect_child_and_ancestors_and_forbid_composite(self):
+        app, edit, original, _, group, child = self._nested_copy()
+        s = app.engine
+        # Build a deeper imported stack and its locks with the pinned native engine;
+        # neither group moves nor locking are being exposed as new MCP commands.
+        s.execute("layer.select", layer=group, mode="replace")
+        s.execute("layer.new.group", name="Outer")
+        outer = s.call("doc.inspect")["activeLayer"]
+        s.execute("layer.select", layer=group, mode="replace")
+        s.execute("layer.moveTo", layer=group, target=outer, position="into", copy=False)
+        s.execute("layer.select", layer=child, mode="replace")
+        edit()
+        state = app.state()
+        self.assertEqual(hierarchy(state["layers"])[child][1], (outer, group))
+        for command, p in [(CLONE, dict(SAMPLED, sampleLayer="all")),
+                           (HEAL, dict(SAMPLED, sampleLayer="currentAndBelow")),
+                           (SPOT, dict(STROKE, type="contentAware", sampleAllLayers=True))]:
+            with self.assertRaisesRegex(Rejected, "current-layer"):
+                edit(command, **p)
+            self.assertEqual(app.state(), state)
+        for key, flag in ((child, "pixels"), (group, "transparency"), (outer, "all"),
+                          (outer, "position"), (outer, "pixels")):
+            with self.subTest(key=key, flag=flag):
+                s.execute("layer.select", layer=key, mode="replace")
+                s.execute("layer.lockLayers", **{flag: True})
+                s.execute("layer.select", layer=child, mode="replace")
+                edit()
+                locked = app.state()
+                with self.assertRaisesRegex(Rejected, "locked"):
+                    edit(CLONE, **SAMPLED)
+                self.assertEqual(app.state(), locked)
+                self.assertEqual(pixels(s.render()).tobytes(), original.tobytes())
+                s.execute("layer.select", layer=key, mode="replace")
+                s.execute("layer.lockLayers", **{flag: False})
+        s.execute("layer.select", layer=child, mode="replace")
+        edit()
+        self.assertEqual(edit(CLONE, **SAMPLED).getpixel((86, 48)), original.getpixel((32, 48)))
+        self.assertEqual(hierarchy(app.state()["layers"])[child][1], (outer, group))
 
     def test_five_modes_preserve_outside_selection(self):
         s = self.s

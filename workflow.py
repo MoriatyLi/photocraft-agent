@@ -84,6 +84,44 @@ def _structure(state):
     return {key: state[key] for key in _STATE}
 
 
+def _recover_child_focus(candidate, state, expected):
+    """Native reopen can choose a group instead of its one selected child.
+
+    Never normalize content or document selection. Only re-select the one
+    verified descendant, in the isolated candidate, and recheck everything.
+    """
+    wanted = expected["activeLayer"]
+    if type(wanted) is not int or expected["selectedLayers"] != [wanted]:
+        return state
+    actual = _structure(state)
+    reopened = actual["activeLayer"]
+    if type(reopened) is not int or actual["selectedLayers"] != [reopened]:
+        return state
+
+    def unfocused(rows, ancestors=()):
+        out, path = [], None
+        for row in rows:
+            clone = {k: v for k,v in row.items() if k not in ("selected","children")}
+            if row["id"] == wanted:
+                path = ancestors
+            if "children" in row:
+                children, nested = unfocused(row["children"], (*ancestors,row["id"]))
+                clone["children"] = children
+                if nested is not None:
+                    path = nested
+            out.append(clone)
+        return out,path
+
+    prior,path=unfocused(expected["layers"])
+    layers,_=unfocused(actual["layers"])
+    ignore={"activeLayer","selectedLayers","layers"}
+    if (not path or reopened not in path or prior!=layers or
+            any(actual[k]!=expected[k] for k in _STATE if k not in ignore)):
+        return state
+    candidate.execute("layer.select", layer=wanted, mode="replace")
+    return candidate.call("doc.inspect")
+
+
 def _reply(**data):
     return {"content": [{"type": "text", "text": json.dumps(data)}]}
 
@@ -153,6 +191,8 @@ class Workflow:
     def _candidate(self, editor, snap):
         candidate, state = self._open(editor, self._path(snap.token), snap.sha256)
         try:
+            if _structure(state) != snap.structure:
+                state = _recover_child_focus(candidate, state, snap.structure)
             _check(_structure(state) == snap.structure,
                    "Reopened layers, mask or selection state differs")
             actual = pixels(editor.render(engine=candidate, state=state))

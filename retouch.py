@@ -6,6 +6,7 @@ with explicit sampling of the visible composite. Keep the base untouched.
 """
 import math
 
+import layer_tree
 from stdio import Rejected
 
 
@@ -13,10 +14,12 @@ NEW = "layer.new.layer"
 CLONE = "paint.cloneStamp"
 HEAL = "paint.healingBrush"
 SPOT = "paint.spotHealing"
+NESTED_EDITS = frozenset((CLONE, HEAL, SPOT))
 _TYPES = ("proximityMatch", "contentAware", "createTexture")
 _COMMON = ("RGB8 non-base pixel layer; target=pixels, "
            "points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. "
-           "Optional opacity/flow/spacing 1..100%. ")
+           "Optional opacity/flow/spacing 1..100%. Nested: current only on a full-canvas "
+           "Normal working copy at the top of unlocked Pass Through groups above a pixel base. ")
 _SAMPLE = ("source=[sx,sy] under first point, sampleLayer=current (default), "
            "currentAndBelow or all (cross-layer requires a plain top working layer).")
 ACTIONS = {
@@ -38,7 +41,37 @@ def _number(v, low, high):
     return type(v) in (int, float) and low <= v <= high
 
 
-def parameters(command, p, state, active):
+def _nested_target(state, snapshot, live, layer, parents):
+    """Use the editor-owned snapshot: doc.inspect omits all layer locks."""
+    base = state["layers"][-1]
+    bounds = [0, 0, state["width"], state["height"]]
+    _check(base["kind"] == "Pixel" and base["visible"] and base["bounds"] == bounds
+           and base["opacity"] > 0 and base["fill"] > 0
+           and live[layer][0].get("bounds") == bounds,
+           "Nested retouch requires a full-canvas working copy above a visible pixel base")
+    _check(state.get("channels", {}).get("target") == {"kind": "composite"}
+           and not any(state.get(k) for k in ("layerMaskView", "isolatedLayers", "timeline", "symmetry")),
+           "Use composite channels without isolation, timeline, mask view or symmetry")
+    rows = layer_tree._movement_snapshot(state, snapshot, live)
+    for key in (*parents, layer):
+        row, _, index = live[key]
+        saved = rows[key][0]
+        locks = saved.get("locks")
+        _check(isinstance(locks, dict) and all(locks.get(k) is False
+               for k in ("all", "pixels", "position", "transparency", "artboard")),
+               "Nested working layer or ancestor is locked")
+        group = key != layer
+        _check(index == 0 and row.get("visible") is True and row["opacity"] == row["fill"] == 1
+               and row.get("kind") == ("Group" if group else "Pixel")
+               and row.get("blend") == ("Pass Through" if group else "Normal")
+               and not any(row.get(k) for k in ("clipped", "hasMask", "hasVectorMask", "linkGroup"))
+               and saved["content"].get("kind") == ("group" if group else "raster")
+               and saved["content"].get("artboard") is None
+               and saved.get("video") is None and not saved.get("effects", {}).get("items"),
+               "Use a plain Normal working copy at the top of visible, unmasked Pass Through groups")
+
+
+def parameters(command, p, state, active, snapshot=None):
     """Bind a single native stroke to the checked target; never rasterize implicitly."""
     _check(isinstance(command, str) and command in ACTIONS and isinstance(p, dict))
     _check(state["mode"] == "Rgb" and state["depth"] == 8 and not state.get("quickMask"),
@@ -71,6 +104,12 @@ def parameters(command, p, state, active):
         sample = p.get(sample_key, "current")
         _check(sample in ("current", "currentAndBelow", "all"), "Unsupported sampling mode")
         cross = sample != "current"
+    live = layer_tree.hierarchy(state["layers"])
+    _check(layer in live and live[layer][0] == active, "Target differs from the live layer tree")
+    parents = live[layer][1]
+    if parents:
+        _check(not cross, "Nested retouch supports only current-layer sampling")
+        _nested_target(state, snapshot, live, layer, parents)
     if cross:
         # Restrict both composite modes to the top of a flat stack: no accidental
         # double application of visible adjustments above the retouching layer.

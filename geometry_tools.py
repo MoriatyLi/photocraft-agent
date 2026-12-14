@@ -45,7 +45,9 @@ ACTIONS = {
     AFFINE: "Active top-level unmasked/unlinked pixel layer; no selection or effects. "
             "matrix [a,b,c,d,e,f] maps document (x,y) to (ax+cy+e,bx+dy+f), scales 0.25..4. "
             "interpolation nearest|bilinear|bicubic. Keep transformed centre on canvas. "
-            "Canvas fixed; Background becomes normal; off-canvas pixels retained.",
+            "Or instead of matrix, quad = four integer document [x,y] corners TL,TR,BR,BL; "
+            "nearest|bilinear only, mild convex perspective. Maps full layer bounds (>=4x4); "
+            "source and corners must fit the canvas. Canvas fixed; Background becomes normal.",
     NEW: "Add a blank pixel layer above the active layer; name required, optional "
          "opacity 0..1 and mode " + "|".join(MODES),
     PROPS: "Active layer only: visible bool, opacity or fill 0..1, blend " + "|".join(MODES)
@@ -166,8 +168,74 @@ def _warp_budget(boxes, matrix, interpolation, canvas, *, layer):
                        "Subpixel displacement would not change nearest samples")
 
 
+def _quad_rect(quad, box, canvas):
+    """Verify the native rect→quad map on the source AND the filter margins.
+
+    Limit to nearest/bilinear: native bicubic can pre-resize the input, which
+    rounds the source frame outward and changes the required horizon checks.
+    """
+    x, y, w, h = box
+    cw, ch = canvas
+    _check(w >= 4 and h >= 4 and 0 <= x <= cw-w and 0 <= y <= ch-h,
+           "Quad requires full layer bounds inside the canvas, minimum 4x4")
+    _check(isinstance(quad, list) and len(quad) == 4 and all(
+        isinstance(pt, list) and len(pt) == 2 and all(type(v) is int for v in pt)
+        and 0 <= pt[0] <= cw and 0 <= pt[1] <= ch for pt in quad),
+        "Expected four in-canvas integer [x,y] corners")
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = quad
+    _check(max(x0, x3) < min(x1, x2) and max(y0, y1) < min(y2, y3),
+           "Order unambiguous corners top-left, top-right, bottom-right, bottom-left")
+    for i, (u, v) in enumerate(quad):
+        a, b = quad[i-2]
+        c, d = quad[i-1]
+        _check((c-a)*(v-d) > (d-b)*(u-c), "Quad must be strictly convex, clockwise on screen")
+    _check(quad != [[x, y], [x+w, y], [x+w, y+h], [x, y+h]], "Identity quad")
+    xs, ys = zip(*quad)
+    # Native corner_bounds rounds out, then pads by one. Reserve an extra
+    # pixel on each side in case evaluating an integer corner differs by ulps.
+    left, right, top, bottom = min(xs)-2, max(xs)+2, min(ys)-2, max(ys)+2
+    _check(max(right-left, bottom-top) <= MAX_SIDE and (right-left)*(bottom-top) <= MAX_EXPORT_PIXELS,
+           "Padded quad exceeds adapter budget")
+
+    # Same square_to_quad as algo/src/transform.rs, in layer-local coordinates.
+    # H = [[a,b,c],[d,e,f],[g,k,1]] maps (u,v,1) to (X*W,Y*W,W).
+    sx, sy = x0-x1+x2-x3, y0-y1+y2-y3
+    dx1, dx2, dy1, dy2 = x1-x2, x3-x2, y1-y2, y3-y2
+    den = dx1*dy2-dx2*dy1
+    _check(den != 0, "Singular quad")
+    gu, kv = (sx*dy2-dx2*sy)/den, (dx1*sy-sx*dy1)/den
+    a, b, c = (x1-x0+gu*x1)/w, (x3-x0+kv*x3)/h, x0
+    d, e, f = (y1-y0+gu*y1)/w, (y3-y0+kv*y3)/h, y0
+    g, k = gu/w, kv/h
+    det = a*(e-f*k)-b*(d-f*g)+c*(d*k-e*g)
+    _check(det > 1e-8, "Singular projective transform")
+
+    # W and inverse W are affine; bounding all four corners bounds each
+    # entire rectangle, including the native +/-1 source sampling footprint.
+    corners = [(u, v) for u in (-1, w+1) for v in (-1, h+1)]
+    ws = [1+g*u+k*v for u, v in corners]
+    _check(min(ws) >= .25, "Forward projective horizon too close to source")
+    for u in (left, right):
+        for v in (top, bottom):
+            inv_w = ((d*k-e*g)*u+(b*g-a*k)*v+a*e-b*d)/det
+            _check(.25 <= inv_w <= 4, "Inverse projective horizon too close to output")
+    _check(max(ws) <= 4, "Excessive perspective variation")
+
+    # J = N/W². N is affine, so its spectral norm is bounded by the
+    # largest corner norm. det(J)=det(H)/W³ then also bounds ||J^-1||.
+    for u, v in corners:
+        p, q = a-c*g+(a*k-b*g)*v, b-c*k+(b*g-a*k)*u
+        r, s = d-f*g+(d*k-e*g)*v, e-f*k+(e*g-d*k)*u
+        norm = (hypot(p+s, q-r)+hypot(p-s, q+r))/2
+        _check(norm <= 4*min(ws)**2 and norm <= 4*det*min(ws),
+               "Quad exceeds conservative local 0.25..4 scale limits")
+    return [x, y, x+w, y+h]
+
+
 def _warp(command, p, state, active, snapshot):
-    keys = {"angle", "direction", "interpolation"} if command == ANGLE else {"matrix", "interpolation"}
+    quad = command == AFFINE and "quad" in p
+    keys = {"angle", "direction", "interpolation"} if command == ANGLE else {
+        "quad" if quad else "matrix", "interpolation"}
     _check(p.keys() == keys and p["interpolation"] in ("nearest", "bilinear", "bicubic"),
            "Require explicit geometry and interpolation")
     w, h = state["width"], state["height"]
@@ -186,6 +254,8 @@ def _warp(command, p, state, active, snapshot):
         _check(max(nw, nh) <= MAX_SIDE and nw*nh <= MAX_EXPORT_PIXELS,
                "Rotated canvas exceeds adapter budget")
         matrix = [c, s, -s, c, nw/2-(c*w/2-s*h/2), nh/2-(s*w/2+c*h/2)]
+    elif quad:
+        _check(p["interpolation"] != "bicubic", "Quad supports nearest or bilinear only")
     else:
         matrix = p["matrix"]
         _check(isinstance(matrix, list) and len(matrix) == 6
@@ -204,6 +274,10 @@ def _warp(command, p, state, active, snapshot):
     except (OSError, zipfile.BadZipFile, ValueError, TypeError, KeyError, IndexError,
             AttributeError, OverflowError, RecursionError) as exc:
         raise Rejected("Could not verify native geometry snapshot") from exc
+    if quad:
+        _check(len(boxes) == 1, "Expected one source layer")
+        rect = _quad_rect(p["quad"], boxes[0], (w, h))
+        return {**p, "layer": active["id"], "target": "pixels", "rect": rect}
     _warp_budget(boxes, matrix, p["interpolation"], (w, h), layer=command == AFFINE)
     if command == ANGLE:
         return dict(p)

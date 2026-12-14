@@ -51,11 +51,19 @@ class TreeTests(unittest.TestCase):
             self.assertEqual(state["layers"][0]["children"][0]["name"],"Nested work")
             with self.assertRaises(Rejected):
                 edit("layer.moveTo",target=group,position="into")
-            edit("layer.select",layer=group)
             cp=app.call("create_checkpoint",{"document":state["document"],"revision":state["revision"],"request":"tree-cp"})
-            self.assertIn("checkpoint",json.loads(cp["content"][0]["text"]))
-            edit("layer.select",layer=layer)
+            token=json.loads(cp["content"][0]["text"])["checkpoint"]
+            self.assertEqual(app.state()["activeLayer"],layer)
             edit("layer.moveTo",target=group,position="above")
             self.assertEqual([r["id"] for r in state["layers"]],[layer,group,base])
             edit("edit.undo")
             self.assertEqual(state["layers"][0]["children"][0]["id"],layer)
+            restore=app.call("restore_checkpoint", {
+                "document":state["document"],"revision":state["revision"],"request":"tree-restore",
+                "checkpoint":token,
+            })["content"]
+            try:
+                self.assertEqual(json.loads(restore[0]["text"])["layer"],layer)
+                self.assertTrue(pixels(restore[1]).tobytes()==original)
+            finally:
+                app.engine.close()

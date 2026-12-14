@@ -19,6 +19,7 @@ import camera_raw
 import effective_masks
 import discovery
 import geometry_tools
+import masked_geometry
 import layer_tree
 import tonal
 import vision
@@ -52,6 +53,7 @@ SELECTION_SHAPE = {"select.modify.expand", "select.modify.contract", "select.mod
 ACTIONS = {
     **tonal.ACTIONS,
     **geometry_tools.ACTIONS,
+    geometry_tools.AFFINE: geometry_tools.ACTIONS[geometry_tools.AFFINE] + " " + masked_geometry.HELP,
     **layer_tree.ACTIONS,
     **selection_tools.ACTIONS,
     **retouch.ACTIONS,
@@ -119,12 +121,14 @@ def require(ok, msg="Invalid command parameters"):
         raise Rejected(msg)
 
 
-def parameters(command, p, state, active, snapshot=None):
+def parameters(command, p, state, active, snapshot=None, expected_sha256=None):
     require(isinstance(p, dict) and command in ACTIONS)
     if command in tonal.ACTIONS:
         return tonal.parameters(command, p, state, active)
     if command in layer_tree.ACTIONS:
         return layer_tree.parameters(command, p, state, active, snapshot)
+    if command == geometry_tools.AFFINE and "maskPolicy" in p:
+        return masked_geometry.parameters(command, p, state, active, snapshot, expected_sha256)
     if command in geometry_tools.ACTIONS:
         return geometry_tools.parameters(command, p, state, active, snapshot)
     if command in vector_tools.ACTIONS:
@@ -132,7 +136,7 @@ def parameters(command, p, state, active, snapshot=None):
     if command == geometry_tools.NEW and p:
         return geometry_tools.parameters(command, p, state, active, snapshot)
     if command in retouch.ACTIONS:
-        return retouch.parameters(command, p, state, active)
+        return retouch.parameters(command, p, state, active, snapshot)
     if command in selection_tools.ACTIONS:
         return selection_tools.parameters(command, p, state)
     if command == LASSO:
@@ -248,6 +252,7 @@ class Editor:
         self.seen = {}
         self.previous = self.last = self.observed_revision = self.last_diff = None
         self.observed_document_size = None
+        self.observed_snapshot_sha = None
         self.observed_masks = []
         self.blocked = True
         if source is None:
@@ -335,6 +340,8 @@ class Editor:
                                           metadata=mask_info, allow_proxy=True):
             labels.extend([label, label+"-overlay"])
             frames.extend([gray, overlay])
+        with (self.engine.dst / name).open("rb") as checkpoint:
+            snapshot_sha = hashlib.file_digest(checkpoint, "sha256").hexdigest()
         require(self.state()["revision"] == state["revision"], "Revision changed during render")
         info = {"document": self.document, "revision": state["revision"], "layer": state["activeLayer"],
                 "frames": labels, "changed_xywh": changed, "project": name, "warnings": save["warnings"],
@@ -345,6 +352,7 @@ class Editor:
         self.previous = current
         self.observed_revision = state["revision"]
         self.observed_document_size = size
+        self.observed_snapshot_sha = snapshot_sha
         self.observed_masks = mask_info
         self.last_diff = diff
         self.blocked = False
@@ -481,8 +489,8 @@ class Editor:
         tree = layer_tree.hierarchy(state["layers"])
         require(args["layer"] in tree, "Layer missing from live tree")
         layer, parents, _ = tree[args["layer"]]
-        require(not parents or command in layer_tree.NESTED_EDITS,
-                "Only selecting, renaming, moving and undo are verified from a nested active layer")
+        require(not parents or command in layer_tree.NESTED_EDITS or command in retouch.NESTED_EDITS,
+                "Nested layer command is not allowlisted")
         if command in (FILTER_MASK_STATE, FILTER_MASK_REMOVE):
             entry = next((m for m in self.observed_masks if m["kind"] == "smart_filter"
                           and m.get("layer") == args["layer"]), None)
@@ -497,7 +505,8 @@ class Editor:
                 require(not p, "Remove takes no parameters")
             params = dict(p)
         else:
-            params = parameters(command, args["params"], state, layer, snapshot=self.engine.dst / self.engine_path)
+            params = parameters(command, args["params"], state, layer,
+                                snapshot=self.engine.dst / self.engine_path, expected_sha256=self.observed_snapshot_sha)
         catalog = {row["id"]: row for row in self.engine.call("engine.commands")}
         require(command in catalog and catalog[command]["enabled"], "Command disabled in current state")
         self.seen[request] = args

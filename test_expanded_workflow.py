@@ -116,3 +116,31 @@ class ExpandedWorkflow(unittest.TestCase):
             read_coverage()
         self.edit("edit.undo")
         self.assertEqual(read_coverage(),(255,0))
+
+
+    def test_masked_transform_routes_only_current_validated_snapshot(self):
+        self.edit("select.rect",x=30,y=36,width=72,height=65,antiAlias=False)
+        self.edit("layer.layerMask.revealSelection")
+        self.edit("layer.vectorMask.add",path={"subpaths":[{"knots":[[23,30],[116,30],[116,112],[23,112]]}]})
+        def coverage():
+            args={**self.revision(),"x":0,"y":0,"width":140,"height":140,"layer":self.info["layer"]}
+            _, frames=unpack(self.editor.call("inspect_effective_mask",args))
+            with Image.open(io.BytesIO(b64decode(frames[0]["data"]))) as im:
+                return im.copy()
+        original=coverage()
+        self.assertEqual(original.getbbox(),(30,36,102,101))
+        observed=self.engine.dst/self.editor.engine_path
+        backup=observed.read_bytes()
+        state=self.editor.state()
+        transform={"matrix":[1,0,0,1,9,7],"interpolation":"nearest","maskPolicy":"moveLinked"}
+        try:
+            observed.write_bytes(backup+b"changed")
+            with self.assertRaisesRegex(Rejected,"digest mismatch"):
+                self.edit("edit.transform",**transform)
+            self.assertEqual(self.editor.state(),state)
+        finally:
+            observed.write_bytes(backup)
+        self.edit("edit.transform",**transform)
+        self.assertEqual(coverage().getbbox(),(39,43,111,108))
+        self.edit("edit.undo")
+        self.assertTrue(coverage().tobytes()==original.tobytes())

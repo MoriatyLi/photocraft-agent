@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1 perspective and verified linked masks • 2026-12-14
+
+- Add bounded four-corner perspective to edit.transform, validating both projective horizons and the native sampling footprint.
+- Add an explicit linked-mask transform path for bounded integer-axis pixel and vector coverage, bound to a verified native project snapshot.
+- Permit restricted current-layer nested repair and restore a verified single nested selection on checkpoint reopen.
+
 ## 0.1 advanced masks, geometry and layer sampling • 2026-12-14
 
 - Sample below/from the composite and repair on a separate blank top layer; retain native original pixels.
