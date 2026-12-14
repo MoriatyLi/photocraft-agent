@@ -1,5 +1,7 @@
 # State — PhotoCraft Agent
 
+**Pilot queue — 2026-12-15** · The Windows connection was lost after the first four gates. The remaining eight are unverified. Use the [acceptance runner and independent manual gates](docs/pilot-acceptance.md) on this branch. Do not import or publish private fixtures. The original implementation remains available on develop.
+
 **Milestone:** runnable Windows alpha on the real-origin development branch. P0 native gate passed independently in Codex CLI and Antigravity CLI; P1 inventory and P2–P5 subsets implemented. The editor now gates 63 commands; see [feature checklist](FEATURE_TODO.md). Not a full coverage or production release.
 
 | Phase | Current evidence | Next |

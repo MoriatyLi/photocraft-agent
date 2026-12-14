@@ -434,14 +434,12 @@ class Editor:
         tmp = self.engine.dst / f"export-{secrets.token_hex(12)}{dest.suffix}"
         try:
             warnings = []
-            if dest.suffix in (".png",".psd"):
-                if dest.suffix == ".psd":
-                    interchange.signature(state["layers"])
-                out = self.engine.call("doc.save", path=tmp.name)
+            if dest.suffix == ".psd":
+                warnings = [interchange.export_psd(self,tmp,state)]
+                src = tmp
+            elif dest.suffix == ".png":
+                out = self.engine.call("doc.save",path=tmp.name)
                 warnings = out["warnings"]
-                if dest.suffix == ".psd":
-                    require(not warnings, "PSD writer reported loss, retain Pcraft")
-                    warnings = [interchange.verify_psd(self.engine.cli,tmp,state)]
                 src = tmp
             else:
                 src = self.engine.dst / self.engine_path

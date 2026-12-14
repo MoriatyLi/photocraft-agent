@@ -98,7 +98,7 @@ class Pilot(unittest.TestCase):
                 self.assertEqual(curves["adjustment"]["params"]["points"][0][1],10)
                 self.assertEqual(smart["smartFilters"][0]["params"]["radius"],7)
                 self.assertTrue(smart["hasMask"])
-                mask = next(m for m in check.observed_masks if m["layer"]==smart["id"])
+                mask = next(m for m in check.observed_masks if m.get("layer")==smart["id"] and m["kind"]=="pixel")
                 self.assertAlmostEqual(mask["density_0_1"],.65,delta=.006)
 
     @unittest.skipUnless(os.getenv("PHOTOCRAFT_APPROVED_JPEG"),"needs approved JPEG")

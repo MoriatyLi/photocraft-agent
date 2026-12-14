@@ -1,5 +1,7 @@
 # PhotoCraft Agent
 
+**待验收分支** · [剩余八项与一键回归](docs/pilot-acceptance.md) · [已实测的开发分支](https://github.com/MoriatyLi/photocraft-agent/tree/develop)。当前分支增加可选 RAW、PSD、自动曝光、多文档和发布验证工具，尚未通过实机全量回归。
+
 可运行的 Windows alpha：通过 MCP 驱动真实 PhotoCraft 无界面引擎，不模拟点击、不截屏。每次可见编辑返回版本绑定的 PNG；大图预览标明缩放，区域观察返回 1:1 像素。
 
 ## 快速开始

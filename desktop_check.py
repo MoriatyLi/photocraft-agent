@@ -38,6 +38,8 @@ def action(cli,phase):
         sample(image)
         w = Workspace(cli,desk,[image])
     else:
+        if not (desk/"session.sqlite").is_file():
+            raise Rejected("Prepare the demonstration first")
         w = Workspace(cli,desk)
     try:
         item = json.loads(w.call("list_documents",{})["content"][0]["text"])[0]

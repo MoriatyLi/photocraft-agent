@@ -4,6 +4,8 @@
 > [x] 已用固定版 PhotoCraft 引擎验证；[ ] 未完成。每项以验证结果勾选，不以「已写接口」勾选。
 > 范围及优先级：P1–P3 表示本清单的优先级，不是原计划的开发阶段。当前以 PhotoCraft CLI 0.10.0、Windows、RGB8、单文档为基线。
 
+本分支为待验收版本。[续验说明](docs/pilot-acceptance.md) 列出尚未勾选的 8 项及各项测试入口。2026-12-15 已在 Windows 上验证的子集见[实测记录](docs/extension.md)。
+
 ## 已验证的基线
 
 - [x] Codex CLI 和 Antigravity CLI 分别通过 3/3 原生 PNG 盲测，每轮撤销后逐像素恢复。

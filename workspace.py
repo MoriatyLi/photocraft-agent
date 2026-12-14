@@ -24,6 +24,7 @@ def definitions():
     for tool in out:
         schema = tool["inputSchema"]
         if "document" not in schema["properties"]:
+            schema["properties"] = dict(schema["properties"])
             schema["properties"]["document"] = {"type":"string"}
             schema["required"] = [*schema.get("required",[]),"document"]
     out.append(dict(name="list_documents",description="List live document identities and paused state. Reinspect after restart.",
@@ -99,7 +100,7 @@ class Workspace:
         filename = record["file"]
         editor.require(re.fullmatch(r"[a-f0-9]{24}-v[0-9]+\.pcraft",filename),"Invalid project name")
         project = engine.dst/filename
-        editor.require(project.resolve()==project and project.stat().st_nlink==1
+        editor.require(project.is_file() and project.resolve()==project and project.stat().st_nlink==1
                        and workflow._sha(project)==record["sha"],"Committed project integrity mismatch")
         app = editor.Editor(engine,project)
         editor.require(workflow._sha(engine.src/app.engine_path)==record["sha"],"Project changed during reopen")
