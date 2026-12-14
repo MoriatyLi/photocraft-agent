@@ -88,7 +88,7 @@ def _check_mask(archive, mask, size, m):
     return box
 
 
-def _verify(archive, state, active, m):
+def _verify(archive, state, active, m, *, resample=False, quad=None):
     doc, size = _document(archive, state)
     _need(state["mode"] == doc["mode"] == "Rgb" and state["depth"] == 8 and doc["depth"] == "U8"
           and max(size) <= geometry.MAX_SIDE and size[0]*size[1] <= MAX_EXPORT_PIXELS)
@@ -130,7 +130,12 @@ def _verify(archive, state, active, m):
     box = active["bounds"]
     _need(isinstance(box, list) and len(box) == 4 and min(box[2:]) > 0
           and all(type(n) is int and abs(n) <= geometry.MAX_SIDE for n in box))
-    geometry._warp_budget([box], m, "nearest", size, layer=True)
+    if resample:
+        _need(pixel is not None and vector is None and box == [0,0,*size],
+              "Resampling requires full-canvas pixels and only a linked pixel mask")
+        if quad is not None:
+            geometry._quad_rect(quad, box, size)
+    geometry._warp_budget([box], m, "bilinear" if resample else "nearest", size, layer=True)
     boxes = [_tile_envelope(row["content"]["surface"])]
     if pixel is not None:
         boxes.append(_check_mask(archive, pixel, size, m))
@@ -140,7 +145,25 @@ def _verify(archive, state, active, m):
 def parameters(command, p, state, active, snapshot, expected_sha256):
     """Return native args under the editor lock. Never take path/hash from a client."""
     _need(command == AFFINE, "Only edit.transform supports linked masks")
-    m = _matrix(p)
+    resample = p.get("maskPolicy") == "resampleLinked"
+    quad = None
+    if resample:
+        _need(p["maskPolicy"] == "resampleLinked" and p.get("interpolation") == "bilinear"
+              and p.keys() == {"maskPolicy","interpolation","quad" if "quad" in p else "matrix"})
+        if "quad" in p:
+            quad = p["quad"]
+            _need(isinstance(quad,list))
+            m = [1,0,0,1,0,0]
+        else:
+            m = p["matrix"]
+            _need(isinstance(m,list) and len(m)==6
+                  and all(type(v) in (int,float) and abs(v)<=geometry.MAX_SIDE for v in m)
+                  and m[0]==m[3]==1 and (m[1]==0 or m[2]==0)
+                  and max(abs(m[1]),abs(m[2])) <= .25
+                  and max(map(abs,(m[1],m[2],m[4],m[5]))) >= .001,
+                  "Use a translation or one-axis shear up to 0.25")
+    else:
+        m = _matrix(p)
     try:
         _need(isinstance(snapshot, Path) and snapshot.name == state["path"]
               and snapshot.name.endswith(f"-v{state['revision']}.pcraft")
@@ -151,10 +174,60 @@ def parameters(command, p, state, active, snapshot, expected_sha256):
                   "Observed project digest mismatch")
             handle.seek(0)
             with zipfile.ZipFile(handle) as archive:
-                _verify(archive, state, active, m)
+                _verify(archive, state, active, m, resample=resample, quad=quad)
     except Rejected:
         raise
     except (OSError, zipfile.BadZipFile, ValueError, TypeError, KeyError, IndexError,
             AttributeError, OverflowError, RecursionError, subprocess.SubprocessError) as exc:
         raise Rejected("Could not verify linked-mask geometry snapshot") from exc
-    return {"layer": active["id"], "target": "pixels", "matrix": m, "interpolation": "nearest"}
+    data = {"layer": active["id"], "target":"pixels","interpolation":p["interpolation"]}
+    if quad is not None:
+        return dict(data,quad=quad,rect=[0,0,state["width"],state["height"]])
+    return dict(data,matrix=m)
+
+
+WARP = "edit.transform.warp"
+HELP += (" Or maskPolicy=resampleLinked, bilinear and quad or translation/shear matrix for a "
+         "full-canvas pixel layer with linked pixel mask only. Or selectionPolicy=movePixels, "
+         "integer dx,dy on an unmasked duplicate to move selected pixels and the selection.")
+
+
+def extra(command,p,state,active,snapshot):
+    """Bound selected-pixel cuts and 1x1 cubic mesh deformation separately."""
+    w,h = state["width"],state["height"]
+    _need(active in state["layers"][:-1] and active["visible"] and active["bounds"] == [0,0,w,h]
+          and max(w,h)<=4096 and w*h<=8_000_000 and not state.get("layerMaskView"),
+          "Use a visible full-canvas working copy up to 8 MP")
+    if command == WARP:
+        geometry._warp_targets(AFFINE,state,active,snapshot)
+        _need(p.keys()=={"offsets","interpolation"} and p["interpolation"] in ("nearest","bilinear"))
+        offsets = p["offsets"]
+        _need(isinstance(offsets,list) and len(offsets)==4 and
+              all(isinstance(pair,list) and len(pair)==2 and
+                  all(type(n) in (int,float) and abs(n)<=min(w,h)/16 for n in pair)
+                  for pair in offsets) and any(abs(n)>=2 for pair in offsets for n in pair),
+              "Use four interior handle offsets <= min(width,height)/16, at least one >=2 px")
+        points = []
+        for j in range(4):
+            for i in range(4):
+                dx,dy = offsets[(j-1)*2+i-1] if 0<i<3 and 0<j<3 else (0,0)
+                points.append([w*i/3+dx,h*j/3+dy])
+        return dict(layer=active["id"],style="custom",rect=[0,0,w,h],
+                    mesh=dict(us=[0,1],vs=[0,1],points=points), interpolation=p["interpolation"])
+    _need(p.keys()=={"selectionPolicy","dx","dy"} and p["selectionPolicy"]=="movePixels"
+          and state["hasSelection"] and not state["quickMask"]
+          and state["channels"]["target"]=={"kind":"composite"})
+    dx,dy = p["dx"],p["dy"]
+    x,y,bw,bh = state["selectionBounds"]
+    _need(type(dx) is int and type(dy) is int and (dx or dy) and 0<=x+dx<=w-bw and 0<=y+dy<=h-bh,
+          "Keep translated selection inside the canvas")
+    import layer_tree
+    live = layer_tree.hierarchy(state["layers"])
+    rows = layer_tree._movement_snapshot(state,snapshot,live)
+    key = active["id"]
+    row = rows[key][0]
+    layer_tree.unlocked_path(rows,(key,),("all","position","pixels","transparency","artboard"))
+    _need(row["content"]["kind"]=="raster" and not row["effects"]["items"]
+          and not any(active.get(k) for k in ("linkGroup","clipped","hasMask","hasVectorMask"))
+          and not state.get("timeline") and not any(r["clipped"] for r in state["layers"]))
+    return dict(layer=key,target="pixels",matrix=[1,0,0,1,dx,dy],interpolation="nearest")

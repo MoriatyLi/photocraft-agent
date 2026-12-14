@@ -53,6 +53,7 @@ SELECTION_SHAPE = {"select.modify.expand", "select.modify.contract", "select.mod
 ACTIONS = {
     **tonal.ACTIONS,
     **geometry_tools.ACTIONS,
+    masked_geometry.WARP: "Full-canvas unmasked duplicate, four interior cubic offsets [[dx,dy],...] in row order, max short side/16, interpolation nearest or bilinear.",
     geometry_tools.AFFINE: geometry_tools.ACTIONS[geometry_tools.AFFINE] + " " + masked_geometry.HELP,
     **layer_tree.ACTIONS,
     **selection_tools.ACTIONS,
@@ -127,14 +128,16 @@ def parameters(command, p, state, active, snapshot=None, expected_sha256=None):
         return tonal.parameters(command, p, state, active)
     if command in layer_tree.ACTIONS:
         return layer_tree.parameters(command, p, state, active, snapshot)
+    if command == masked_geometry.WARP or (command == geometry_tools.AFFINE and "selectionPolicy" in p):
+        return masked_geometry.extra(command,p,state,active,snapshot)
     if command == geometry_tools.AFFINE and "maskPolicy" in p:
         return masked_geometry.parameters(command, p, state, active, snapshot, expected_sha256)
+    if command == geometry_tools.NEW and not p:
+        return retouch.parameters(command,p,state,active,snapshot)
     if command in geometry_tools.ACTIONS:
         return geometry_tools.parameters(command, p, state, active, snapshot)
     if command in vector_tools.ACTIONS:
         return vector_tools.parameters(command, p, state, active, snapshot)
-    if command == geometry_tools.NEW and p:
-        return geometry_tools.parameters(command, p, state, active, snapshot)
     if command in retouch.ACTIONS:
         return retouch.parameters(command, p, state, active, snapshot)
     if command in selection_tools.ACTIONS:
@@ -343,7 +346,7 @@ class Editor:
         with (self.engine.dst / name).open("rb") as checkpoint:
             snapshot_sha = hashlib.file_digest(checkpoint, "sha256").hexdigest()
         require(self.state()["revision"] == state["revision"], "Revision changed during render")
-        info = {"document": self.document, "revision": state["revision"], "layer": state["activeLayer"],
+        info = {"document": self.document, "revision": state["revision"], "layer": state["activeLayer"], "selectedLayers": state["selectedLayers"],
                 "frames": labels, "changed_xywh": changed, "project": name, "warnings": save["warnings"],
                 "mask_info": mask_info, "render_size": list(current.size), "proxy": current.size != size,
                 "change_coordinates": "rendered frame, top-left"}
@@ -482,14 +485,26 @@ class Editor:
             return self.last[2]
         require(type(args["revision"]) is int and args["revision"] == state["revision"],
                 "Stale revision")
-        require(type(args["layer"]) is int and state["selectedLayers"] == [args["layer"]]
+        require(type(args["layer"]) is int and (state["selectedLayers"] == [args["layer"]]
+                or args["command"] in (layer_tree.SELECT, "edit.undo"))
                 and args["layer"] == state["activeLayer"], "Wrong target layer")
         command = args["command"]
         require(isinstance(command, str) and command in ACTIONS, "Unknown editor command")
         tree = layer_tree.hierarchy(state["layers"])
         require(args["layer"] in tree, "Layer missing from live tree")
         layer, parents, _ = tree[args["layer"]]
-        require(not parents or command in layer_tree.NESTED_EDITS or command in retouch.NESTED_EDITS,
+        mask_edit = command in (MASK_CREATE | MASK_EXISTING | {MASK_PROPERTIES} | vector_tools.ACTIONS.keys())
+        if command not in (layer_tree.SELECT, "edit.undo"):
+            snapshot = self.engine.dst / self.engine_path
+            with snapshot.open("rb") as f:
+                require(hashlib.file_digest(f,"sha256").hexdigest() == self.observed_snapshot_sha,
+                        "Observed project digest mismatch")
+            if parents or mask_edit or command in (BRUSH, RENAME, geometry_tools.PROPS) or command in retouch.NESTED_EDITS:
+                rows = layer_tree._movement_snapshot(state, snapshot, tree)
+                layer_tree.unlocked_path(rows, parents)
+                if command != layer_tree.LOCK:
+                    layer_tree.unlocked_path(rows, (args["layer"],))
+        require(not parents or mask_edit or command in layer_tree.NESTED_EDITS or command in retouch.NESTED_EDITS,
                 "Nested layer command is not allowlisted")
         if command in (FILTER_MASK_STATE, FILTER_MASK_REMOVE):
             entry = next((m for m in self.observed_masks if m["kind"] == "smart_filter"

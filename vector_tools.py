@@ -1,4 +1,4 @@
-"""Bounded native vector masks on an active top-level pixel layer.
+"""Bounded native vector masks on pixels, adjustments and groups.
 
 PhotoCraft 0.10.0 vector_cmds.rs silently replaces an existing vector mask
 on add, defaults malformed path fields and interprets invert as a toggle.
@@ -7,6 +7,7 @@ editor-owned observation. No flattening: only PhotoCraft evaluates curves,
 fill rules and ordered boolean operations.
 """
 import zipfile
+import layer_tree
 from pathlib import Path
 from struct import pack
 
@@ -23,8 +24,8 @@ _PATH = ('path={"subpaths":[{"knots":[[x,y],...]}]}, optional path.fillRule nonz
          'Use [x,y] or {anchor:[x,y],in?:[x,y],out?:[x,y],smooth?:bool} with an absolute handle. '
          'Integer canvas points incl. edges; simple anchor polygon, no collinear turns or repeated closure.')
 ACTIONS = {
-    ADD: "Active pixel layer without a vector mask. Required " + _PATH,
-    EDIT: "Active pixel layer with a vector mask. Set enabled/linked bool, density 0..100%, "
+    ADD: "Active pixel, group or adjustment layer without a vector mask. Required " + _PATH,
+    EDIT: "Active pixel, group or adjustment layer with a vector mask. Set enabled/linked bool, density 0..100%, "
           "feather 0..1000 px, inverted bool (absolute, without path) or replace entire path "
           "(see add; specify path.inverted when replacing complex geometry).",
 }
@@ -147,10 +148,14 @@ def _current(snapshot, state, active):
     # Compare layer sets and live mask flags. No tile decoding or engine call.
     for _ in _records(doc, state):
         pass
-    row, = (item for item in doc["layers"] if item["id"] == active["id"])
-    _check(row["content"]["kind"] == "raster" and row["name"] == active["name"]
+    rows = layer_tree.hierarchy(doc["layers"], stored=True)
+    row, parents, index = rows[active["id"]]
+    _check((parents,index) == layer_tree.hierarchy(state["layers"])[active["id"]][1:])
+    layer_tree.unlocked_path(rows, parents)
+    kinds = {"Pixel":"raster","Group":"group","Adjustment":"adjustment"}
+    _check(row["content"]["kind"] == kinds[active["kind"]] and row["name"] == active["name"]
            and row["locks"]["all"] is False and row["locks"]["pixels"] is False,
-           "Expected an unlocked top-level pixel layer")
+           "Expected an unlocked layer")
     mask = row.get("vector_mask")
     if mask is None:
         return None
@@ -165,9 +170,9 @@ def _current(snapshot, state, active):
 def parameters(command, p, state, active, snapshot=None):
     """Return native arguments only. Snapshot is a trusted internal Path, not a tool argument."""
     _check(isinstance(command, str) and command in ACTIONS and isinstance(p, dict))
-    _check(active.get("kind") == "Pixel" and state["selectedLayers"] == [active["id"]]
+    _check(active.get("kind") in ("Pixel","Group","Adjustment") and state["selectedLayers"] == [active["id"]]
            and active["id"] == state["activeLayer"] and not state.get("quickMask"),
-           "Select one pixel layer outside Quick Mask")
+           "Select one supported layer outside Quick Mask")
     _check(active.get("hasVectorMask") is (command == EDIT),
            "Add requires no vector mask; edit requires an existing vector mask")
     if command == ADD:

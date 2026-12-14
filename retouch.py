@@ -18,14 +18,14 @@ NESTED_EDITS = frozenset((CLONE, HEAL, SPOT))
 _TYPES = ("proximityMatch", "contentAware", "createTexture")
 _COMMON = ("RGB8 non-base pixel layer; target=pixels, "
            "points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. "
-           "Optional opacity/flow/spacing 1..100%. Nested: current only on a full-canvas "
+           "Optional opacity/flow/spacing 1..100%. Nested: composite on a blank layer or current on a full-canvas "
            "Normal working copy at the top of unlocked Pass Through groups above a pixel base. ")
 _SAMPLE = ("source=[sx,sy] under first point, sampleLayer=current (default), "
            "currentAndBelow or all (cross-layer requires a plain top working layer).")
 ACTIONS = {
     NEW: "Blank Normal working layer above selected top layer. Optional name. "
          "Then explicitly sample below for clone/heal, or sampleAllLayers=true for spot healing.",
-    CLONE: _COMMON + "Clone: " + _SAMPLE,
+    CLONE: _COMMON + "Optional mode normal/multiply/screen, aligned bool. Clone: " + _SAMPLE,
     HEAL: _COMMON + "Heal: " + _SAMPLE,
     SPOT: _COMMON + "Spot heal; type=" + "|".join(_TYPES) +
           "; sampleAllLayers bool (default false, true requires a plain top working layer).",
@@ -41,13 +41,16 @@ def _number(v, low, high):
     return type(v) in (int, float) and low <= v <= high
 
 
-def _nested_target(state, snapshot, live, layer, parents):
+def _nested_target(state, snapshot, live, layer, parents, cross):
     """Use the editor-owned snapshot: doc.inspect omits all layer locks."""
     base = state["layers"][-1]
     bounds = [0, 0, state["width"], state["height"]]
+    if cross:
+        _check(live[layer][0].get("bounds") == [0,0,0,0],
+               "Use current-layer sampling or start on a blank nested layer")
     _check(base["kind"] == "Pixel" and base["visible"] and base["bounds"] == bounds
            and base["opacity"] > 0 and base["fill"] > 0
-           and live[layer][0].get("bounds") == bounds,
+           and (cross or live[layer][0].get("bounds") == bounds),
            "Nested retouch requires a full-canvas working copy above a visible pixel base")
     _check(state.get("channels", {}).get("target") == {"kind": "composite"}
            and not any(state.get(k) for k in ("layerMaskView", "isolatedLayers", "timeline", "symmetry")),
@@ -95,6 +98,10 @@ def parameters(command, p, state, active, snapshot=None):
            "Preserve the base: create a working layer or duplicate before retouching")
     required = {"target", "points", "size", "hardness", "type" if command == SPOT else "source"}
     sample_key = "sampleAllLayers" if command == SPOT else "sampleLayer"
+    if command == CLONE:
+        _check(p.get("mode","normal") in ("normal","multiply","screen"), "Invalid clone blend")
+        _check(type(p.get("aligned",True)) is bool, "Invalid clone alignment")
+        required = required | ({"mode","aligned"} & p.keys())
     _check(required <= p.keys() <= required | {"opacity", "flow", "spacing", sample_key}
            and p["target"] == "pixels", "Require explicit pixel target and stroke settings")
     if command == SPOT:
@@ -108,9 +115,8 @@ def parameters(command, p, state, active, snapshot=None):
     _check(layer in live and live[layer][0] == active, "Target differs from the live layer tree")
     parents = live[layer][1]
     if parents:
-        _check(not cross, "Nested retouch supports only current-layer sampling")
-        _nested_target(state, snapshot, live, layer, parents)
-    if cross:
+        _nested_target(state, snapshot, live, layer, parents, cross)
+    elif cross:
         # Restrict both composite modes to the top of a flat stack: no accidental
         # double application of visible adjustments above the retouching layer.
         layers = state["layers"]
@@ -163,5 +169,5 @@ def parameters(command, p, state, active, snapshot=None):
         dx, dy = src[0] - points[0][0], src[1] - points[0][1]
         _check(math.hypot(dx, dy) >= 1 and all(inside(x + dx, y + dy) for x, y, _ in points),
                "Sample a distinct source and keep the translated stroke inside the image")
-        result.update(sampleLayer=sample, aligned=True, mode="normal")
+        result.update(sampleLayer=sample, aligned=p.get("aligned",True), mode=p.get("mode","normal"))
     return result
