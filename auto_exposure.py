@@ -1,6 +1,7 @@
 """Evaluate exposure alternatives on isolated native copies. No live trial writes."""
 import copy
 import json
+import re
 import secrets
 from contextlib import ExitStack
 
@@ -25,7 +26,10 @@ def full(engine, size):
     path = engine.dst / ("score-"+secrets.token_hex(16)+".png")
     try:
         out = engine.call("doc.save",path=path.name)
-        _check(not out["warnings"] and out["path"]==path.name,"Unverified candidate export")
+        # This export is only a scoring composite. Flattening is expected here.
+        _check(out["path"]==path.name and all(re.fullmatch(
+            r"[1-9]\d* layer\(s\) flattened; layers, masks and blend modes are not kept", warning)
+            for warning in out["warnings"]), "Unverified candidate export")
         with Image.open(path,formats=["PNG"]) as im:
             _check(im.size==size,"Expected a full-resolution export")
             return im.convert("RGBA")

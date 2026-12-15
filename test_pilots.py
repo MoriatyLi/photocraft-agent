@@ -27,6 +27,28 @@ def search(app,**params):
     return json.loads(result["content"][0]["text"])["exposure_search"]
 
 
+class ScoringExport(unittest.TestCase):
+    def test_only_expected_flattening_is_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            warning = "2 layer(s) flattened; layers, masks and blend modes are not kept"
+
+            class Exporter:
+                dst = Path(tmp)
+                warnings = [warning]
+
+                def call(self, method, *, path):
+                    Image.new("RGB", (2, 2)).save(self.dst / path)
+                    return {"path": path, "warnings": self.warnings}
+
+            engine = Exporter()
+            self.assertEqual(auto_exposure.full(engine, (2, 2)).size, (2, 2))
+            for warnings in ([warning, "unexpected"], [warning + " extra"], ["profile lost"]):
+                engine.warnings = warnings
+                with self.assertRaisesRegex(Rejected, "Unverified candidate export"):
+                    auto_exposure.full(engine, (2, 2))
+                self.assertEqual(list(engine.dst.iterdir()), [])
+
+
 @unittest.skipUnless(CLI,"requires pinned CLI")
 class Pilot(unittest.TestCase):
     def setUp(self):

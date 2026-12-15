@@ -6,7 +6,7 @@ import subprocess
 import threading
 from contextlib import suppress
 from pathlib import Path
-from time import monotonic
+from time import perf_counter
 
 from PIL import Image
 
@@ -137,7 +137,9 @@ class Session:
                 expired.set()
                 self.proc.kill()
 
-            deadline = monotonic() + self.timeout
+            # Python 3.12 on Windows uses a 15.625 ms clock for monotonic().
+            # Use the performance counter to enforce deadlines within one tick.
+            deadline = perf_counter() + self.timeout
             watchdog = threading.Timer(self.timeout, timeout)
             watchdog.start()
             try:
@@ -147,7 +149,7 @@ class Session:
                 finally:
                     watchdog.cancel()
                     watchdog.join()  # A late timer must never kill the next RPC.
-                if monotonic() >= deadline or expired.is_set():
+                if perf_counter() >= deadline or expired.is_set():
                     expired.set()
                     raise TransportError("Deadline expired")
             except (OSError, ValueError, RecursionError, TransportError) as exc:

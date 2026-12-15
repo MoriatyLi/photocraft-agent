@@ -1,6 +1,6 @@
 # PhotoCraft Agent
 
-**待验收分支** · [剩余八项与一键回归](docs/pilot-acceptance.md) · [已实测的开发分支](https://github.com/MoriatyLi/photocraft-agent/tree/develop)。当前分支增加可选 RAW、PSD、自动曝光、多文档和发布验证工具，尚未通过实机全量回归。
+**Windows Alpha** · [功能清单](FEATURE_TODO.md) · [实测结果和复现步骤](docs/pilot-acceptance.md)。固定版 PhotoCraft 已验证受限 PSD 回改、保护区域自动曝光和多文档恢复。
 
 可运行的 Windows alpha：通过 MCP 驱动真实 PhotoCraft 无界面引擎，不模拟点击、不截屏。每次可见编辑返回版本绑定的 PNG；大图预览标明缩放，区域观察返回 1:1 像素。
 
@@ -8,7 +8,7 @@
 
 1. 使用 [PhotoCraft v0.10.0](https://github.com/storytold/photocraft/tree/8407d9ccb125af52944fca9d228383459f94aaef) 的 `photocraft-cli`（提交 `8407d9ccb`），并安装 Python 3.12+。更高版本不能直接替换这个二进制。
 2. 运行 `py -3 -m pip install -r requirements.txt`。优先使用虚拟环境。已有 Pillow 12 的 Windows 测试机可通过 Node 24+ 的 Zstd 回退运行，无需全局改动。
-3. 参照 [Codex](examples/codex.toml) / [Antigravity](examples/antigravity-mcp.json) 配置。先接 `probe.py`，验证本客户端收到真实图片，再切换 `editor.py`。正式编辑时第三个参数传本地 RGB8 PNG、JPEG 或 Pcraft 文件（单个文档，最多 36 MP）；不传则为合成色块。启动文件会先复制，编辑和导出不覆盖输入。
+3. 参照 [Codex](examples/codex.toml) / [Antigravity](examples/antigravity-mcp.json) 配置。先接 `probe.py`，验证本客户端收到真实图片，再切换 `editor.py`。正式编辑时第三个参数传本地 RGB8 PNG、JPEG、受限 PSD 或 Pcraft 文件（单个文档，最多 36 MP）；不传则为合成色块。启动文件会先复制，编辑和导出不覆盖输入。
 4. [视觉盲测与复现](docs/client-probe.md) | [API](docs/api-reference.md) | [兼容性](docs/compatibility.md) | [测试报告](docs/test-report.md)。
 
 PowerShell 本地回归：
