@@ -6,7 +6,9 @@ from pathlib import Path
 import secrets
 import tempfile
 
-from engine import Session
+from engine import Session, pixels
+from masks import mask_native_region
+from editor import DUPLICATE, SMART, BLUR, RECT
 from probe import Probe, definitions, tool, sample
 from stdio import serve, Rejected
 from workspace import Workspace
@@ -29,8 +31,17 @@ def record(cli):
         serve(call,definitions,"photocraft-probe")
 
 
-def action(cli,phase):
-    desk = ROOT/"handoff"
+def mask_bytes(app):
+    state = app.state()
+    layer = state["layers"][0]
+    label = next(m["label"] for m in app.observed_masks
+                 if m["kind"]=="pixel" and m["layer"]==layer["id"])
+    block = mask_native_region(app.engine.dst/app.engine_path,state,label,0,0,256,256)
+    return pixels(block).getchannel("R").tobytes()
+
+
+def action(cli,phase,masked=False):
+    desk = ROOT/("masked" if masked else "handoff")
     if phase=="prepare":
         if (desk/"session.sqlite").exists():
             raise Rejected("A demonstration already exists, use status or resume")
@@ -44,10 +55,18 @@ def action(cli,phase):
     try:
         item = json.loads(w.call("list_documents",{})["content"][0]["text"])[0]
         _,app = w.apps[item["document"]]
-        def run(name):
+        def run(name,**params):
             return w.call(name,dict(document=app.document,revision=app.observed_revision,
-                                    request=secrets.token_hex(12)))
+                                    request=secrets.token_hex(12),**params))
+        def edit(command,**params):
+            return run("edit_and_observe",layer=app.state()["activeLayer"],command=command,params=params)
         if phase=="prepare":
+            if masked:
+                edit(DUPLICATE)
+                edit(SMART)
+                edit(BLUR,radius=12)
+                edit(RECT,x=0,y=0,width=128,height=256,antiAlias=False)
+                edit("layer.layerMask.revealSelection")
             run("pause")
             run("handoff")
         if phase in ("prepare","status"):
@@ -56,11 +75,29 @@ def action(cli,phase):
             print(app.engine.dst/app.workflow.handoff)
             return
         old = hashlib.sha256(app.previous.tobytes()).digest()
+        revision = app.observed_revision
+        if masked and phase=="resume":
+            original = mask_bytes(app)
+            layer = app.state()["activeLayer"]
         output = run(phase)
         info = json.loads(output["content"][0]["text"])
         different = old != hashlib.sha256(app.previous.tobytes()).digest()
         if phase=="resume" and not (info["handoff_loaded"] and different):
             raise Rejected("No verified visible change in returned project")
+        if masked and phase=="resume":
+            top = app.state()["layers"][0]
+            if (top["name"]!="DesktopMask" or top["smartFilters"][0]["params"]["radius"]!=12
+                    or mask_bytes(app)!=bytes(255-v for v in original)):
+                raise Rejected("Expected renamed layer, inverted pixel mask and preserved filter")
+            try:
+                w.call("edit_and_observe",dict(document=app.document,revision=revision,
+                       request=secrets.token_hex(12),command="layer.renameLayer",
+                       layer=layer,params={"name":"stale"}))
+            except Rejected as exc:
+                if "Stale revision" not in str(exc):
+                    raise
+            else:
+                raise RuntimeError("Stale write was accepted")
         if phase=="cancel_handoff" and different:
             raise Rejected("Cancellation changed baseline")
         print(json.dumps(dict(action=phase,changed=different,revision=app.observed_revision)))
@@ -72,9 +109,11 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli")
     parser.add_argument("phase",choices=("probe","prepare","status","resume","cancel_handoff"))
+    parser.add_argument("--masked",action="store_true",
+                        help="Use a separate handoff. Rename the top layer DesktopMask and invert its pixel mask.")
     args = parser.parse_args()
     ROOT.mkdir(parents=True,exist_ok=True)
     if args.phase=="probe":
         record(args.cli)
     else:
-        action(args.cli,args.phase)
+        action(args.cli,args.phase,args.masked)

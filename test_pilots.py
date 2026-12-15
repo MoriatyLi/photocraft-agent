@@ -1,4 +1,5 @@
 """Pilot gates. Real photos are read only when the operator opts in explicitly."""
+import io
 import json
 import os
 from pathlib import Path
@@ -6,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from PIL import Image
+from PIL import Image, ImageCms
 import auto_exposure
 import editor
 import interchange
@@ -151,6 +152,9 @@ class Pilot(unittest.TestCase):
             a = editor.Editor(session,source)
             a.call("inspect_document",{})
             meta = a.raw_development
+            self.assertEqual(meta["decoder"], "LibRaw")
+            self.assertGreater(meta["white_level"], 255)
+            self.assertGreater(min(meta["mosaic_size"]), 0)
             self.assertEqual((meta["develop_bits"],a.state()["depth"]),(16,8))
             self.assertEqual(meta["white_balance"],"camera")
             self.assertEqual(meta["profile"],"sRGB")
@@ -163,5 +167,17 @@ class Pilot(unittest.TestCase):
             a.call("export_document",dict(document=a.document,revision=a.observed_revision,name="sensor.png"))
             with Image.open(session.dst/"sensor.png") as image:
                 self.assertEqual(image.size,a.observed_document_size)
-                self.assertTrue(image.info.get("icc_profile") or "srgb" in image.info)
+                if image.info.get("icc_profile"):
+                    profile = ImageCms.getOpenProfile(io.BytesIO(image.info["icc_profile"]))
+                    self.assertIn("srgb", ImageCms.getProfileDescription(profile).lower())
+                else:
+                    self.assertIn(image.info.get("srgb"), range(4))
+                with Image.open(session.src/f"decoded-{a.document}.png") as decoded:
+                    self.assertEqual(image.size, decoded.size)
+                    for y in range(0, image.height, 128):
+                        box = (0, y, image.width, min(y + 128, image.height))
+                        self.assertEqual(image.crop(box).convert("RGB").tobytes(),
+                                         decoded.crop(box).tobytes())
+                print(json.dumps({"mosaic": meta["mosaic_size"], "white_level": meta["white_level"],
+                                  "export": image.size, "rawpy": meta["rawpy"]}))
         self.assertEqual(workflow._sha(source),digest)

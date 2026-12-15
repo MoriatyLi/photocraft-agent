@@ -76,6 +76,28 @@ serve(handle, lambda: [], 'exerciser')
                     child.kill()
 
     @unittest.skipUnless(os.getenv("PHOTOCRAFT_CLI"), "set PHOTOCRAFT_CLI")
+    def test_cancel_native_filter_preserves_document(self):
+        with tempfile.TemporaryDirectory() as folder, Session(
+                os.environ["PHOTOCRAFT_CLI"], folder, "serve") as session:
+            from PIL import Image
+            src = Image.new("RGB", (1600, 1200), "red")
+            src.paste("blue", (0, 0, 800, 1200))
+            src.save(session.src / "cut.png")
+            session.call("doc.open", path="cut.png")
+            before = session.call("doc.inspect")
+            job = session.call("engine.execute", command="filter.blur.gaussianBlur",
+                               params={"radius": 40}, wait=False)
+            self.assertTrue(job["pending"])
+            session.call("jobs.cancel", job=job["job"])
+            jobs = session.call("jobs.list")["jobs"]
+            self.assertEqual(next(j["state"] for j in jobs if j["id"] == job["job"]), "cancelled")
+            actual = pixels(session.render())
+            self.assertTrue(actual.tobytes() == src.convert("RGBA").tobytes())
+            after = session.call("doc.inspect")
+            for key in ("history", "revision", "layers", "activeLayer", "hasSelection"):
+                self.assertEqual(before[key], after[key])
+
+    @unittest.skipUnless(os.getenv("PHOTOCRAFT_CLI"), "set PHOTOCRAFT_CLI")
     def test_parallel_calls_and_failed_session(self):
         with tempfile.TemporaryDirectory() as folder, Session(
                 os.environ["PHOTOCRAFT_CLI"], folder, "serve") as session:

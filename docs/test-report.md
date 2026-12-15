@@ -1,5 +1,7 @@
 # Test report · Windows · 2026-12-14
 
+**2026-12-15 update** · [Current Windows results](pilot-acceptance.md) supersede the earlier pending statuses for desktop V02, CR3, PSD, auto exposure and CPU/GPU comparison. Full run passed 131 tests with no skips. The original dated observations follow.
+
 ## V01 and V02
 
 Pinned executable: PhotoCraft CLI 0.10.0 (`8407d9ccb125af52944fca9d228383459f94aaef`), binary SHA-256 `109a13782578b03f56d7f3180b3729d9555ece5e936baeb5672ec2dcb28fbf51`. Headless CPU path; no window automation. V01 direct official MCP exposed 25 tools and found 918 command IDs. Dedicated roots rejected outside absolute and traversal reads, and opening synthetic RGB matched its decoded baseline. A machine oracle separately passed 3/3; this is protocol evidence, not native client evidence.

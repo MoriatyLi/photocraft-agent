@@ -15,6 +15,8 @@ def main():
     parser.add_argument("--approved-raw",type=Path)
     parser.add_argument("--approved-jpeg",type=Path)
     parser.add_argument("--soak",action="store_true")
+    parser.add_argument("--desktop-exe",type=Path,
+                        help="Run two synthetic desktop instances to compare CPU and GPU canvas modes")
     opt = parser.parse_args()
     root = Path(__file__).resolve().parent
     os.environ["PHOTOCRAFT_CLI"] = str(opt.cli.resolve(strict=True))
@@ -50,7 +52,12 @@ def main():
                    skipped=[t.id() for t,_ in result.skipped],unexpected_success=[t.id() for t in result.unexpectedSuccesses])
     save()
     soak = run("soak","soak.py",os.environ["PHOTOCRAFT_CLI"]) if opt.soak else 0
-    if inventory or soak or not result.wasSuccessful():
+    desktop = 0
+    if opt.desktop_exe:
+        desktop = run("desktop_bench","desktop_bench.py",str(opt.desktop_exe.resolve(strict=True)))
+        results["gpu"] = "failed" if desktop else "desktop canvas and export checked"
+        save()
+    if inventory or soak or desktop or not result.wasSuccessful():
         return 1
     return 2 if result.skipped or not opt.soak else 0
 
