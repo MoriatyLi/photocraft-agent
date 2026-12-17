@@ -1,0 +1,458 @@
+{
+  "schema_version": 1,
+  "upstream_pin": "8407d9ccb125af52944fca9d228383459f94aaef",
+  "pipeline_constraints": {
+    "color_space": "RGB",
+    "bit_depth": 8,
+    "raw_import": "rawpy -> sRGB 8-bit PNG (no 16-bit/Lab/CMYK editing or ICC soft proofing)",
+    "blend_modes": [
+      "Normal",
+      "Multiply",
+      "Screen",
+      "Overlay",
+      "Soft Light",
+      "Darken",
+      "Lighten",
+      "Color",
+      "Luminosity"
+    ],
+    "filters": [
+      "filter.cameraRaw",
+      "filter.blur.gaussianBlur"
+    ],
+    "unsupported_notable": [
+      "blend:LinearLight",
+      "colorspace:Lab",
+      "colorspace:CMYK",
+      "bitdepth:16bit",
+      "filter:highPass",
+      "filter:applyImage",
+      "filter:frequencySeparation",
+      "filter:liquify"
+    ]
+  },
+  "counts": {
+    "actions": 63,
+    "single_doc_mcp_tools": 24,
+    "multi_doc_mcp_tools": 25,
+    "camera_raw_fields": 49
+  },
+  "actions": {
+    "edit.transform": "Active top-level unmasked/unlinked pixel layer; no selection or effects. matrix [a,b,c,d,e,f] maps document (x,y) to (ax+cy+e,bx+dy+f), scales 0.25..4. interpolation nearest|bilinear|bicubic. Keep transformed centre on canvas. Or instead of matrix, quad = four integer document [x,y] corners TL,TR,BR,BL; nearest|bilinear only, mild convex perspective. Maps full layer bounds (>=4x4); source and corners must fit the canvas. Canvas fixed; Background becomes normal.  Masked alternative: maskPolicy='moveLinked', interpolation='nearest', integer matrix [a,b,c,d,e,f]. Translate, reflect, quarter-turn or enlarge 1..4x per axis (one nonzero per row/column). Every mask must be enabled and linked. Keep mask support, vector controls and content centre on canvas. Feather stays in px. No selection, layer links, clipping or effects. Background converts to normal; off-canvas layer pixels retained. Or maskPolicy=resampleLinked, bilinear and quad or translation/shear matrix for a full-canvas pixel layer with linked pixel mask only. Or selectionPolicy=movePixels, integer dx,dy on an unmasked duplicate to move selected pixels and the selection.",
+    "edit.transform.warp": "Full-canvas unmasked duplicate, four interior cubic offsets [[dx,dy],...] in row order, max short side/16, interpolation nearest or bilinear.",
+    "edit.undo": "no parameters",
+    "filter.blur.gaussianBlur": "radius: 0.1..1000 px, smart object only",
+    "filter.cameraRaw": "Smart object only. Supported Camera Raw parameters: temperature -100..100, tint -100..100, contrast -100..100, highlights -100..100, shadows -100..100, whites -100..100, blacks -100..100, texture -100..100, clarity -100..100, dehaze -100..100, vibrance -100..100, saturation -100..100, curveHighlights -100..100, curveLights -100..100, curveDarks -100..100, curveShadows -100..100, gradeBalance -100..100, vignetteAmount -100..100, vignetteRoundness -100..100, gradeBlending 0..100, sharpenDetail 0..100, sharpenMasking 0..100, noiseLuminance 0..100, noiseLuminanceDetail 0..100, noiseColor 0..100, noiseColorDetail 0..100, grainAmount 0..100, grainSize 0..100, grainRoughness 0..100, vignetteMidpoint 0..100, vignetteFeather 0..100, vignetteHighlights 0..100, exposure -5..5, sharpenAmount 0..150, sharpenRadius 0.5..3; pointCurve (+Red/Green/Blue): [] or 2..19 ascending input/output pairs on 0..255; hslHue/hslSat/hslLum: eight values each on -100..100; red/orange/yellow/green/aqua/blue/purple/magenta; curveSplits: three strictly ascending percentages on 5..95; gradeShadows/Midtones/Highlights/Global: complete {hue 0..360, sat 0..100, lum -100..100}; vignetteStyle: highlightPriority, colorPriority or paintOverlay; seed: unsigned 32-bit",
+    "image.crop": "Whole document; integer x,y,width,height in current document px from top left. Inside canvas only. Clears selection; retains cropped pixels in project.",
+    "image.imageRotation.180": "Whole document: rotate 180 degrees; no parameters.",
+    "image.imageRotation.90ccw": "Whole document: rotate 90 degrees counterclockwise; no parameters.",
+    "image.imageRotation.90cw": "Whole document: rotate 90 degrees clockwise; no parameters.",
+    "image.imageRotation.flipCanvasHorizontal": "Whole document: mirror left/right; no parameters.",
+    "image.imageRotation.flipCanvasVertical": "Whole document: mirror top/bottom; no parameters.",
+    "image.imageSize": "Whole document; integer width,height px (1..16384, <=36MP, <=8x per axis); resample: nearest|bilinear|bicubic|lanczos. Masks/selections use bilinear.",
+    "image.rotation.arbitrary": "Rotate whole flat pixel stack; angle 0.01..179.99 except 90 degrees, direction cw|ccw, interpolation nearest|bilinear|bicubic. Enlarges canvas; Background fills corners with background color. No masks, selection, guides, extra channels, links or effects.",
+    "layer.createClippingMask": "Clip to the immediately lower pixel sibling. No parameters.",
+    "layer.duplicate": "optional name; duplicate selected layer inside the same document",
+    "layer.layerMask.delete": "no parameters; deletes the selected layer pixel mask without applying it",
+    "layer.layerMask.edit": "density 0..100 percent and/or feather 0..1000 pixels on existing pixel mask",
+    "layer.layerMask.enabled": "no parameters; toggles the selected layer pixel mask",
+    "layer.layerMask.hideAll": "no parameters; selected layer only; creates a pixel mask",
+    "layer.layerMask.hideSelection": "no parameters; selected layer only; creates a pixel mask",
+    "layer.layerMask.revealAll": "no parameters; selected layer only; creates a pixel mask",
+    "layer.layerMask.revealSelection": "no parameters; selected layer only; creates a pixel mask",
+    "layer.layerStyle.colorOverlay": "Add a first color overlay to a pixel layer: color #rrggbb, opacity 1..100%.",
+    "layer.lockLayers": "Explicit boolean all OR a subset of pixels, position, transparency. No toggles.",
+    "layer.moveTo": "Move active pixel layer or layers: 2..16 sibling IDs including active (one undo) to explicit target id: above, below or into. No copy.",
+    "layer.new.group": "Create a named empty top-level group. Requires a top-level active layer.",
+    "layer.new.layer": "New blank pixel layer: name, optional mode/opacity. Use {} for a Normal top retouch layer.",
+    "layer.newAdjustmentLayer.brightnessContrast": "brightness -150..150, contrast -50..100, legacy bool",
+    "layer.newAdjustmentLayer.colorBalance": "shadows/midtones/highlights [cyan-red,magenta-green,yellow-blue] -100..100; optional preserveLuminosity bool",
+    "layer.newAdjustmentLayer.curves": "points/red/green/blue: independent lists of 2..19 [x,y] integer pairs 0..255, ascending x",
+    "layer.newAdjustmentLayer.exposure": "exposure -20..20 EV, offset -.5..+.5, gamma .01..9.99",
+    "layer.newAdjustmentLayer.hueSaturation": "hue -180..180, saturation/lightness -100..100; same under reds/yellows/greens/cyans/blues/magentas. colorize true: global hue 0..360, saturation 0..100.",
+    "layer.newAdjustmentLayer.levels": "inBlack 0..253, inWhite 2..255 (gap>=2), gamma .01..9.99, outBlack/outWhite 0..255; same under red/green/blue. Or eyedropper {point:gray,at:[x,y],size?:odd 1..101}.",
+    "layer.newAdjustmentLayer.photoFilter": "filter warming85|warmingLBA|warming81|cooling80|coolingLBB|cooling82 or color #rrggbb; density 0..100, preserveLuminosity bool",
+    "layer.newAdjustmentLayer.vibrance": "vibrance and/or saturation -100..100",
+    "layer.releaseClippingMask": "Release this clipping mask. No parameters.",
+    "layer.renameLayer": "name: short printable layer name",
+    "layer.select": "Select a different existing layer id, including a nested child; replace selection only.",
+    "layer.setAdjustment": "Patch active adjustment only, without a layer argument. Supported: curves, levels, exposure, vibrance, brightnessContrast, hueSaturation, colorBalance, photoFilter",
+    "layer.setEffectsVisible": "Set whole layer effects visible: boolean.",
+    "layer.setProps": "Active layer only: visible bool, opacity or fill 0..1, blend Normal|Multiply|Screen|Overlay|Soft Light|Darken|Lighten|Color|Luminosity. Changing Background's opacity, fill or blend can convert it to Layer 0.",
+    "layer.smartFilter.deleteFilterMask": "no parameters; remove current Smart Object's smart-filter mask, with native undo",
+    "layer.smartFilter.disableFilterMask": "enabled: boolean, explicitly changes the existing smart-filter mask on the current Smart Object",
+    "layer.smartFilter.move": "index and to, zero-based existing filter slots; index and to must differ",
+    "layer.smartFilter.setParams": "index and radius (Gaussian) or Camera Raw parameters; nested Camera Raw groups replace that complete group",
+    "layer.smartFilter.setVisible": "index and visible boolean",
+    "layer.smartObjects.convertToSmartObject": "no parameters, pixel layer without selection",
+    "layer.vectorMask.add": "Active pixel, group or adjustment layer without a vector mask. Required path={\"subpaths\":[{\"knots\":[[x,y],...]}]}, optional path.fillRule nonzero|evenodd, path.inverted bool. 1..16 closed subpaths; first op combine (default), subsequent op required: combine|subtract|intersect|exclude. Each has 3..128 knots, 256 total. Use [x,y] or {anchor:[x,y],in?:[x,y],out?:[x,y],smooth?:bool} with an absolute handle. Integer canvas points incl. edges; simple anchor polygon, no collinear turns or repeated closure.",
+    "layer.vectorMask.edit": "Active pixel, group or adjustment layer with a vector mask. Set enabled/linked bool, density 0..100%, feather 0..1000 px, inverted bool (absolute, without path) or replace entire path (see add; specify path.inverted when replacing complex geometry).",
+    "paint.cloneStamp": "RGB8 non-base pixel layer; target=pixels, points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. Optional opacity/flow/spacing 1..100%. Nested: composite on a blank layer or current on a full-canvas Normal working copy at the top of unlocked Pass Through groups above a pixel base. Optional mode normal/multiply/screen, aligned bool. Clone: source=[sx,sy] under first point, sampleLayer=current (default), currentAndBelow or all (cross-layer requires a plain top working layer).",
+    "paint.healingBrush": "RGB8 non-base pixel layer; target=pixels, points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. Optional opacity/flow/spacing 1..100%. Nested: composite on a blank layer or current on a full-canvas Normal working copy at the top of unlocked Pass Through groups above a pixel base. Heal: source=[sx,sy] under first point, sampleLayer=current (default), currentAndBelow or all (cross-layer requires a plain top working layer).",
+    "paint.spotHealing": "RGB8 non-base pixel layer; target=pixels, points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. Optional opacity/flow/spacing 1..100%. Nested: composite on a blank layer or current on a full-canvas Normal working copy at the top of unlocked Pass Through groups above a pixel base. Spot heal; type=proximityMatch|contentAware|createTexture; sampleAllLayers bool (default false, true requires a plain top working layer).",
+    "paint.stroke": "target pixels or mask; 2..1024 [x,y,pressure] triples, size 0.5..512 px, hardness and flow 0..1, color #rrggbb; normal pressure-size and opacity controls",
+    "select.all": "Select the current whole canvas; no parameters",
+    "select.colorRange": "Select sampledColors (explicit RGB color or point(s)), reds/yellows/greens/cyans/blues/magentas or highlights/midtones/shadows; mode, invert, sampleAllLayers, fuzziness 0..200 for sampling, 0..100 for tones, optional matching tonalRange; replace respects current selection; deselect first for a fresh full-canvas range",
+    "select.deselect": "no parameters",
+    "select.inverse": "no parameters; requires a selection",
+    "select.lasso": "3..256 document-coordinate pairs; optional mode, feather 0..64 px, antiAlias boolean",
+    "select.modify.contract": "radius in pixels: 0.1..1000 feather or 1..500 expand/contract; optional applyAtCanvasBounds boolean",
+    "select.modify.expand": "radius in pixels: 0.1..1000 feather or 1..500 expand/contract; optional applyAtCanvasBounds boolean",
+    "select.modify.feather": "radius in pixels: 0.1..1000 feather or 1..500 expand/contract; optional applyAtCanvasBounds boolean",
+    "select.rect": "x,y,width,height integer document pixels, feather 0..64 px; optional mode replace|add|subtract|intersect, ellipse bool, antiAlias bool",
+    "select.sky": "native sky selection; optional threshold and softness 0..100, mode and sampleAllLayers"
+  },
+  "mcp_tools": {
+    "single_document": {
+      "inspect_region": "Return a native-resolution PNG crop from the current rendered revision.",
+      "inspect_mask": "Return a native-resolution raw U8 mask crop, not effective render coverage.",
+      "inspect_effective_mask": "Return layer mask coverage rendered by a separate native engine; excludes ancestors, filters, opacity and layer pixels.",
+      "inspect_effective_filter_mask": "Return 8-bit smart-filter-mask blend coverage, not the rendered filter result. This engine uses density but ignores the mask feather flag.",
+      "analyze_image": "Compute per-channel histograms and clipping on decoded current PNG pixels.",
+      "analyze_region": "Compute RGB and luma statistics (mean, std, P05/P50/P95, near-endpoint clipping, local contrast) for 1..8 ROIs at native resolution; shares one export if preview is a proxy.",
+      "compare_last_edit": "Compare actual pixels of the current render to its last observed predecessor.",
+      "list_history": "Return engine history for the current revision.",
+      "export_document": "Write a new PNG, pilot PSD or native Pcraft inside the private output folder; never overwrite.",
+      "inspect_document": "Read current state and actual PNGs; large renders may be labeled proxies. Raw mask overlays mark low coverage in red; not an effective-render mask.",
+      "edit_and_observe": "One edit. Use document, revision and layer from the last observation and a fresh request id. {\"layer.newAdjustmentLayer.levels\": \"inBlack 0..253, inWhite 2..255 (gap>=2), gamma .01..9.99, outBlack/outWhite 0..255; same under red/green/blue. Or eyedropper {point:gray,at:[x,y],size?:odd 1..101}.\", \"layer.newAdjustmentLayer.exposure\": \"exposure -20..20 EV, offset -.5..+.5, gamma .01..9.99\", \"layer.newAdjustmentLayer.brightnessContrast\": \"brightness -150..150, contrast -50..100, legacy bool\", \"layer.newAdjustmentLayer.vibrance\": \"vibrance and/or saturation -100..100\", \"layer.newAdjustmentLayer.hueSaturation\": \"hue -180..180, saturation/lightness -100..100; same under reds/yellows/greens/cyans/blues/magentas. colorize true: global hue 0..360, saturation 0..100.\", \"layer.newAdjustmentLayer.colorBalance\": \"shadows/midtones/highlights [cyan-red,magenta-green,yellow-blue] -100..100; optional preserveLuminosity bool\", \"layer.newAdjustmentLayer.photoFilter\": \"filter warming85|warmingLBA|warming81|cooling80|coolingLBB|cooling82 or color #rrggbb; density 0..100, preserveLuminosity bool\", \"layer.setAdjustment\": \"Patch active adjustment only, without a layer argument. Supported: curves, levels, exposure, vibrance, brightnessContrast, hueSaturation, colorBalance, photoFilter\", \"image.imageSize\": \"Whole document; integer width,height px (1..16384, <=36MP, <=8x per axis); resample: nearest|bilinear|bicubic|lanczos. Masks/selections use bilinear.\", \"image.crop\": \"Whole document; integer x,y,width,height in current document px from top left. Inside canvas only. Clears selection; retains cropped pixels in project.\", \"image.imageRotation.90cw\": \"Whole document: rotate 90 degrees clockwise; no parameters.\", \"image.imageRotation.90ccw\": \"Whole document: rotate 90 degrees counterclockwise; no parameters.\", \"image.imageRotation.180\": \"Whole document: rotate 180 degrees; no parameters.\", \"image.imageRotation.flipCanvasHorizontal\": \"Whole document: mirror left/right; no parameters.\", \"image.imageRotation.flipCanvasVertical\": \"Whole document: mirror top/bottom; no parameters.\", \"image.rotation.arbitrary\": \"Rotate whole flat pixel stack; angle 0.01..179.99 except 90 degrees, direction cw|ccw, interpolation nearest|bilinear|bicubic. Enlarges canvas; Background fills corners with background color. No masks, selection, guides, extra channels, links or effects.\", \"edit.transform\": \"Active top-level unmasked/unlinked pixel layer; no selection or effects. matrix [a,b,c,d,e,f] maps document (x,y) to (ax+cy+e,bx+dy+f), scales 0.25..4. interpolation nearest|bilinear|bicubic. Keep transformed centre on canvas. Or instead of matrix, quad = four integer document [x,y] corners TL,TR,BR,BL; nearest|bilinear only, mild convex perspective. Maps full layer bounds (>=4x4); source and corners must fit the canvas. Canvas fixed; Background becomes normal.  Masked alternative: maskPolicy='moveLinked', interpolation='nearest', integer matrix [a,b,c,d,e,f]. Translate, reflect, quarter-turn or enlarge 1..4x per axis (one nonzero per row/column). Every mask must be enabled and linked. Keep mask support, vector controls and content centre on canvas. Feather stays in px. No selection, layer links, clipping or effects. Background converts to normal; off-canvas layer pixels retained. Or maskPolicy=resampleLinked, bilinear and quad or translation/shear matrix for a full-canvas pixel layer with linked pixel mask only. Or selectionPolicy=movePixels, integer dx,dy on an unmasked duplicate to move selected pixels and the selection.\", \"layer.new.layer\": \"New blank pixel layer: name, optional mode/opacity. Use {} for a Normal top retouch layer.\", \"layer.setProps\": \"Active layer only: visible bool, opacity or fill 0..1, blend Normal|Multiply|Screen|Overlay|Soft Light|Darken|Lighten|Color|Luminosity. Changing Background's opacity, fill or blend can convert it to Layer 0.\", \"layer.select\": \"Select a different existing layer id, including a nested child; replace selection only.\", \"edit.transform.warp\": \"Full-canvas unmasked duplicate, four interior cubic offsets [[dx,dy],...] in row order, max short side/16, interpolation nearest or bilinear.\", \"layer.lockLayers\": \"Explicit boolean all OR a subset of pixels, position, transparency. No toggles.\", \"layer.createClippingMask\": \"Clip to the immediately lower pixel sibling. No parameters.\", \"layer.releaseClippingMask\": \"Release this clipping mask. No parameters.\", \"layer.layerStyle.colorOverlay\": \"Add a first color overlay to a pixel layer: color #rrggbb, opacity 1..100%.\", \"layer.setEffectsVisible\": \"Set whole layer effects visible: boolean.\", \"layer.new.group\": \"Create a named empty top-level group. Requires a top-level active layer.\", \"layer.moveTo\": \"Move active pixel layer or layers: 2..16 sibling IDs including active (one undo) to explicit target id: above, below or into. No copy.\", \"select.all\": \"Select the current whole canvas; no parameters\", \"select.rect\": \"x,y,width,height integer document pixels, feather 0..64 px; optional mode replace|add|subtract|intersect, ellipse bool, antiAlias bool\", \"select.colorRange\": \"Select sampledColors (explicit RGB color or point(s)), reds/yellows/greens/cyans/blues/magentas or highlights/midtones/shadows; mode, invert, sampleAllLayers, fuzziness 0..200 for sampling, 0..100 for tones, optional matching tonalRange; replace respects current selection; deselect first for a fresh full-canvas range\", \"paint.cloneStamp\": \"RGB8 non-base pixel layer; target=pixels, points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. Optional opacity/flow/spacing 1..100%. Nested: composite on a blank layer or current on a full-canvas Normal working copy at the top of unlocked Pass Through groups above a pixel base. Optional mode normal/multiply/screen, aligned bool. Clone: source=[sx,sy] under first point, sampleLayer=current (default), currentAndBelow or all (cross-layer requires a plain top working layer).\", \"paint.healingBrush\": \"RGB8 non-base pixel layer; target=pixels, points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. Optional opacity/flow/spacing 1..100%. Nested: composite on a blank layer or current on a full-canvas Normal working copy at the top of unlocked Pass Through groups above a pixel base. Heal: source=[sx,sy] under first point, sampleLayer=current (default), currentAndBelow or all (cross-layer requires a plain top working layer).\", \"paint.spotHealing\": \"RGB8 non-base pixel layer; target=pixels, points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. Optional opacity/flow/spacing 1..100%. Nested: composite on a blank layer or current on a full-canvas Normal working copy at the top of unlocked Pass Through groups above a pixel base. Spot heal; type=proximityMatch|contentAware|createTexture; sampleAllLayers bool (default false, true requires a plain top working layer).\", \"layer.vectorMask.add\": \"Active pixel, group or adjustment layer without a vector mask. Required path={\\\"subpaths\\\":[{\\\"knots\\\":[[x,y],...]}]}, optional path.fillRule nonzero|evenodd, path.inverted bool. 1..16 closed subpaths; first op combine (default), subsequent op required: combine|subtract|intersect|exclude. Each has 3..128 knots, 256 total. Use [x,y] or {anchor:[x,y],in?:[x,y],out?:[x,y],smooth?:bool} with an absolute handle. Integer canvas points incl. edges; simple anchor polygon, no collinear turns or repeated closure.\", \"layer.vectorMask.edit\": \"Active pixel, group or adjustment layer with a vector mask. Set enabled/linked bool, density 0..100%, feather 0..1000 px, inverted bool (absolute, without path) or replace entire path (see add; specify path.inverted when replacing complex geometry).\", \"select.lasso\": \"3..256 document-coordinate pairs; optional mode, feather 0..64 px, antiAlias boolean\", \"select.sky\": \"native sky selection; optional threshold and softness 0..100, mode and sampleAllLayers\", \"layer.duplicate\": \"optional name; duplicate selected layer inside the same document\", \"layer.renameLayer\": \"name: short printable layer name\", \"paint.stroke\": \"target pixels or mask; 2..1024 [x,y,pressure] triples, size 0.5..512 px, hardness and flow 0..1, color #rrggbb; normal pressure-size and opacity controls\", \"select.deselect\": \"no parameters\", \"select.inverse\": \"no parameters; requires a selection\", \"select.modify.contract\": \"radius in pixels: 0.1..1000 feather or 1..500 expand/contract; optional applyAtCanvasBounds boolean\", \"select.modify.expand\": \"radius in pixels: 0.1..1000 feather or 1..500 expand/contract; optional applyAtCanvasBounds boolean\", \"select.modify.feather\": \"radius in pixels: 0.1..1000 feather or 1..500 expand/contract; optional applyAtCanvasBounds boolean\", \"layer.layerMask.hideAll\": \"no parameters; selected layer only; creates a pixel mask\", \"layer.layerMask.hideSelection\": \"no parameters; selected layer only; creates a pixel mask\", \"layer.layerMask.revealAll\": \"no parameters; selected layer only; creates a pixel mask\", \"layer.layerMask.revealSelection\": \"no parameters; selected layer only; creates a pixel mask\", \"layer.layerMask.enabled\": \"no parameters; toggles the selected layer pixel mask\", \"layer.layerMask.delete\": \"no parameters; deletes the selected layer pixel mask without applying it\", \"layer.layerMask.edit\": \"density 0..100 percent and/or feather 0..1000 pixels on existing pixel mask\", \"layer.newAdjustmentLayer.curves\": \"points/red/green/blue: independent lists of 2..19 [x,y] integer pairs 0..255, ascending x\", \"layer.smartObjects.convertToSmartObject\": \"no parameters, pixel layer without selection\", \"filter.blur.gaussianBlur\": \"radius: 0.1..1000 px, smart object only\", \"filter.cameraRaw\": \"Smart object only. Supported Camera Raw parameters: temperature -100..100, tint -100..100, contrast -100..100, highlights -100..100, shadows -100..100, whites -100..100, blacks -100..100, texture -100..100, clarity -100..100, dehaze -100..100, vibrance -100..100, saturation -100..100, curveHighlights -100..100, curveLights -100..100, curveDarks -100..100, curveShadows -100..100, gradeBalance -100..100, vignetteAmount -100..100, vignetteRoundness -100..100, gradeBlending 0..100, sharpenDetail 0..100, sharpenMasking 0..100, noiseLuminance 0..100, noiseLuminanceDetail 0..100, noiseColor 0..100, noiseColorDetail 0..100, grainAmount 0..100, grainSize 0..100, grainRoughness 0..100, vignetteMidpoint 0..100, vignetteFeather 0..100, vignetteHighlights 0..100, exposure -5..5, sharpenAmount 0..150, sharpenRadius 0.5..3; pointCurve (+Red/Green/Blue): [] or 2..19 ascending input/output pairs on 0..255; hslHue/hslSat/hslLum: eight values each on -100..100; red/orange/yellow/green/aqua/blue/purple/magenta; curveSplits: three strictly ascending percentages on 5..95; gradeShadows/Midtones/Highlights/Global: complete {hue 0..360, sat 0..100, lum -100..100}; vignetteStyle: highlightPriority, colorPriority or paintOverlay; seed: unsigned 32-bit\", \"layer.smartFilter.setParams\": \"index and radius (Gaussian) or Camera Raw parameters; nested Camera Raw groups replace that complete group\", \"layer.smartFilter.setVisible\": \"index and visible boolean\", \"layer.smartFilter.move\": \"index and to, zero-based existing filter slots; index and to must differ\", \"layer.smartFilter.disableFilterMask\": \"enabled: boolean, explicitly changes the existing smart-filter mask on the current Smart Object\", \"layer.smartFilter.deleteFilterMask\": \"no parameters; remove current Smart Object's smart-filter mask, with native undo\", \"edit.undo\": \"no parameters\"}",
+      "auto_exposure": "Choose the closest mean luma (1..254) from baseline and 1..5 EV candidates (-2..2). protect=[] or one [x,y,width,height] in document pixels. Saves a recovery checkpoint on success. Up to 8MP.",
+      "search_commands": "Search live PhotoCraft commands; conjunction of case-insensitive terms. Results are sorted by id. Engine metadata describes the current state, not execution evidence. Only wrapped commands may be sent to edit_and_observe, subject to its stricter checks.",
+      "describe_command": "Read a single engine command's raw parameter notation, current availability and supported adapter subset. Engine metadata describes the current state, not execution evidence. Only wrapped commands may be sent to edit_and_observe, subject to its stricter checks.",
+      "pause": "Freeze editing at a verified native snapshot. Waits for earlier requests.",
+      "handoff": "While paused, write an editable .pcraft copy for human editing. Save and close it before resume.",
+      "resume": "Reopen the frozen snapshot or saved handoff as a new observed revision.",
+      "cancel_handoff": "Return to the frozen snapshot without loading or deleting the handoff file.",
+      "list_checkpoints": "List verified native snapshots, active branch, and named fork heads.",
+      "compare_checkpoint": "Read-only comparison of the current observed document against any verified checkpoint; rejects dimension changes and supports 1:1 before/after crops and protected-region drift checks.",
+      "create_checkpoint": "Save and independently reopen the current observed native project.",
+      "restore_checkpoint": "Restore a verified snapshot as a new revision; save outgoing work first.",
+      "create_branch": "Fork the current observed state without changing the active branch.",
+      "switch_branch": "Save outgoing work, then reopen a named fork in a new revision."
+    },
+    "multi_document": {
+      "inspect_region": "Return a native-resolution PNG crop from the current rendered revision.",
+      "inspect_mask": "Return a native-resolution raw U8 mask crop, not effective render coverage.",
+      "inspect_effective_mask": "Return layer mask coverage rendered by a separate native engine; excludes ancestors, filters, opacity and layer pixels.",
+      "inspect_effective_filter_mask": "Return 8-bit smart-filter-mask blend coverage, not the rendered filter result. This engine uses density but ignores the mask feather flag.",
+      "analyze_image": "Compute per-channel histograms and clipping on decoded current PNG pixels.",
+      "analyze_region": "Compute RGB and luma statistics (mean, std, P05/P50/P95, near-endpoint clipping, local contrast) for 1..8 ROIs at native resolution; shares one export if preview is a proxy.",
+      "compare_last_edit": "Compare actual pixels of the current render to its last observed predecessor.",
+      "list_history": "Return engine history for the current revision.",
+      "export_document": "Write a new PNG, pilot PSD or native Pcraft inside the private output folder; never overwrite.",
+      "inspect_document": "Read current state and actual PNGs; large renders may be labeled proxies. Raw mask overlays mark low coverage in red; not an effective-render mask.",
+      "edit_and_observe": "One edit. Use document, revision and layer from the last observation and a fresh request id. {\"layer.newAdjustmentLayer.levels\": \"inBlack 0..253, inWhite 2..255 (gap>=2), gamma .01..9.99, outBlack/outWhite 0..255; same under red/green/blue. Or eyedropper {point:gray,at:[x,y],size?:odd 1..101}.\", \"layer.newAdjustmentLayer.exposure\": \"exposure -20..20 EV, offset -.5..+.5, gamma .01..9.99\", \"layer.newAdjustmentLayer.brightnessContrast\": \"brightness -150..150, contrast -50..100, legacy bool\", \"layer.newAdjustmentLayer.vibrance\": \"vibrance and/or saturation -100..100\", \"layer.newAdjustmentLayer.hueSaturation\": \"hue -180..180, saturation/lightness -100..100; same under reds/yellows/greens/cyans/blues/magentas. colorize true: global hue 0..360, saturation 0..100.\", \"layer.newAdjustmentLayer.colorBalance\": \"shadows/midtones/highlights [cyan-red,magenta-green,yellow-blue] -100..100; optional preserveLuminosity bool\", \"layer.newAdjustmentLayer.photoFilter\": \"filter warming85|warmingLBA|warming81|cooling80|coolingLBB|cooling82 or color #rrggbb; density 0..100, preserveLuminosity bool\", \"layer.setAdjustment\": \"Patch active adjustment only, without a layer argument. Supported: curves, levels, exposure, vibrance, brightnessContrast, hueSaturation, colorBalance, photoFilter\", \"image.imageSize\": \"Whole document; integer width,height px (1..16384, <=36MP, <=8x per axis); resample: nearest|bilinear|bicubic|lanczos. Masks/selections use bilinear.\", \"image.crop\": \"Whole document; integer x,y,width,height in current document px from top left. Inside canvas only. Clears selection; retains cropped pixels in project.\", \"image.imageRotation.90cw\": \"Whole document: rotate 90 degrees clockwise; no parameters.\", \"image.imageRotation.90ccw\": \"Whole document: rotate 90 degrees counterclockwise; no parameters.\", \"image.imageRotation.180\": \"Whole document: rotate 180 degrees; no parameters.\", \"image.imageRotation.flipCanvasHorizontal\": \"Whole document: mirror left/right; no parameters.\", \"image.imageRotation.flipCanvasVertical\": \"Whole document: mirror top/bottom; no parameters.\", \"image.rotation.arbitrary\": \"Rotate whole flat pixel stack; angle 0.01..179.99 except 90 degrees, direction cw|ccw, interpolation nearest|bilinear|bicubic. Enlarges canvas; Background fills corners with background color. No masks, selection, guides, extra channels, links or effects.\", \"edit.transform\": \"Active top-level unmasked/unlinked pixel layer; no selection or effects. matrix [a,b,c,d,e,f] maps document (x,y) to (ax+cy+e,bx+dy+f), scales 0.25..4. interpolation nearest|bilinear|bicubic. Keep transformed centre on canvas. Or instead of matrix, quad = four integer document [x,y] corners TL,TR,BR,BL; nearest|bilinear only, mild convex perspective. Maps full layer bounds (>=4x4); source and corners must fit the canvas. Canvas fixed; Background becomes normal.  Masked alternative: maskPolicy='moveLinked', interpolation='nearest', integer matrix [a,b,c,d,e,f]. Translate, reflect, quarter-turn or enlarge 1..4x per axis (one nonzero per row/column). Every mask must be enabled and linked. Keep mask support, vector controls and content centre on canvas. Feather stays in px. No selection, layer links, clipping or effects. Background converts to normal; off-canvas layer pixels retained. Or maskPolicy=resampleLinked, bilinear and quad or translation/shear matrix for a full-canvas pixel layer with linked pixel mask only. Or selectionPolicy=movePixels, integer dx,dy on an unmasked duplicate to move selected pixels and the selection.\", \"layer.new.layer\": \"New blank pixel layer: name, optional mode/opacity. Use {} for a Normal top retouch layer.\", \"layer.setProps\": \"Active layer only: visible bool, opacity or fill 0..1, blend Normal|Multiply|Screen|Overlay|Soft Light|Darken|Lighten|Color|Luminosity. Changing Background's opacity, fill or blend can convert it to Layer 0.\", \"layer.select\": \"Select a different existing layer id, including a nested child; replace selection only.\", \"edit.transform.warp\": \"Full-canvas unmasked duplicate, four interior cubic offsets [[dx,dy],...] in row order, max short side/16, interpolation nearest or bilinear.\", \"layer.lockLayers\": \"Explicit boolean all OR a subset of pixels, position, transparency. No toggles.\", \"layer.createClippingMask\": \"Clip to the immediately lower pixel sibling. No parameters.\", \"layer.releaseClippingMask\": \"Release this clipping mask. No parameters.\", \"layer.layerStyle.colorOverlay\": \"Add a first color overlay to a pixel layer: color #rrggbb, opacity 1..100%.\", \"layer.setEffectsVisible\": \"Set whole layer effects visible: boolean.\", \"layer.new.group\": \"Create a named empty top-level group. Requires a top-level active layer.\", \"layer.moveTo\": \"Move active pixel layer or layers: 2..16 sibling IDs including active (one undo) to explicit target id: above, below or into. No copy.\", \"select.all\": \"Select the current whole canvas; no parameters\", \"select.rect\": \"x,y,width,height integer document pixels, feather 0..64 px; optional mode replace|add|subtract|intersect, ellipse bool, antiAlias bool\", \"select.colorRange\": \"Select sampledColors (explicit RGB color or point(s)), reds/yellows/greens/cyans/blues/magentas or highlights/midtones/shadows; mode, invert, sampleAllLayers, fuzziness 0..200 for sampling, 0..100 for tones, optional matching tonalRange; replace respects current selection; deselect first for a fresh full-canvas range\", \"paint.cloneStamp\": \"RGB8 non-base pixel layer; target=pixels, points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. Optional opacity/flow/spacing 1..100%. Nested: composite on a blank layer or current on a full-canvas Normal working copy at the top of unlocked Pass Through groups above a pixel base. Optional mode normal/multiply/screen, aligned bool. Clone: source=[sx,sy] under first point, sampleLayer=current (default), currentAndBelow or all (cross-layer requires a plain top working layer).\", \"paint.healingBrush\": \"RGB8 non-base pixel layer; target=pixels, points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. Optional opacity/flow/spacing 1..100%. Nested: composite on a blank layer or current on a full-canvas Normal working copy at the top of unlocked Pass Through groups above a pixel base. Heal: source=[sx,sy] under first point, sampleLayer=current (default), currentAndBelow or all (cross-layer requires a plain top working layer).\", \"paint.spotHealing\": \"RGB8 non-base pixel layer; target=pixels, points=[[x,y,pressure 0..1],...] in document px, size 1..256 px, hardness 0..100%. Optional opacity/flow/spacing 1..100%. Nested: composite on a blank layer or current on a full-canvas Normal working copy at the top of unlocked Pass Through groups above a pixel base. Spot heal; type=proximityMatch|contentAware|createTexture; sampleAllLayers bool (default false, true requires a plain top working layer).\", \"layer.vectorMask.add\": \"Active pixel, group or adjustment layer without a vector mask. Required path={\\\"subpaths\\\":[{\\\"knots\\\":[[x,y],...]}]}, optional path.fillRule nonzero|evenodd, path.inverted bool. 1..16 closed subpaths; first op combine (default), subsequent op required: combine|subtract|intersect|exclude. Each has 3..128 knots, 256 total. Use [x,y] or {anchor:[x,y],in?:[x,y],out?:[x,y],smooth?:bool} with an absolute handle. Integer canvas points incl. edges; simple anchor polygon, no collinear turns or repeated closure.\", \"layer.vectorMask.edit\": \"Active pixel, group or adjustment layer with a vector mask. Set enabled/linked bool, density 0..100%, feather 0..1000 px, inverted bool (absolute, without path) or replace entire path (see add; specify path.inverted when replacing complex geometry).\", \"select.lasso\": \"3..256 document-coordinate pairs; optional mode, feather 0..64 px, antiAlias boolean\", \"select.sky\": \"native sky selection; optional threshold and softness 0..100, mode and sampleAllLayers\", \"layer.duplicate\": \"optional name; duplicate selected layer inside the same document\", \"layer.renameLayer\": \"name: short printable layer name\", \"paint.stroke\": \"target pixels or mask; 2..1024 [x,y,pressure] triples, size 0.5..512 px, hardness and flow 0..1, color #rrggbb; normal pressure-size and opacity controls\", \"select.deselect\": \"no parameters\", \"select.inverse\": \"no parameters; requires a selection\", \"select.modify.contract\": \"radius in pixels: 0.1..1000 feather or 1..500 expand/contract; optional applyAtCanvasBounds boolean\", \"select.modify.expand\": \"radius in pixels: 0.1..1000 feather or 1..500 expand/contract; optional applyAtCanvasBounds boolean\", \"select.modify.feather\": \"radius in pixels: 0.1..1000 feather or 1..500 expand/contract; optional applyAtCanvasBounds boolean\", \"layer.layerMask.hideAll\": \"no parameters; selected layer only; creates a pixel mask\", \"layer.layerMask.hideSelection\": \"no parameters; selected layer only; creates a pixel mask\", \"layer.layerMask.revealAll\": \"no parameters; selected layer only; creates a pixel mask\", \"layer.layerMask.revealSelection\": \"no parameters; selected layer only; creates a pixel mask\", \"layer.layerMask.enabled\": \"no parameters; toggles the selected layer pixel mask\", \"layer.layerMask.delete\": \"no parameters; deletes the selected layer pixel mask without applying it\", \"layer.layerMask.edit\": \"density 0..100 percent and/or feather 0..1000 pixels on existing pixel mask\", \"layer.newAdjustmentLayer.curves\": \"points/red/green/blue: independent lists of 2..19 [x,y] integer pairs 0..255, ascending x\", \"layer.smartObjects.convertToSmartObject\": \"no parameters, pixel layer without selection\", \"filter.blur.gaussianBlur\": \"radius: 0.1..1000 px, smart object only\", \"filter.cameraRaw\": \"Smart object only. Supported Camera Raw parameters: temperature -100..100, tint -100..100, contrast -100..100, highlights -100..100, shadows -100..100, whites -100..100, blacks -100..100, texture -100..100, clarity -100..100, dehaze -100..100, vibrance -100..100, saturation -100..100, curveHighlights -100..100, curveLights -100..100, curveDarks -100..100, curveShadows -100..100, gradeBalance -100..100, vignetteAmount -100..100, vignetteRoundness -100..100, gradeBlending 0..100, sharpenDetail 0..100, sharpenMasking 0..100, noiseLuminance 0..100, noiseLuminanceDetail 0..100, noiseColor 0..100, noiseColorDetail 0..100, grainAmount 0..100, grainSize 0..100, grainRoughness 0..100, vignetteMidpoint 0..100, vignetteFeather 0..100, vignetteHighlights 0..100, exposure -5..5, sharpenAmount 0..150, sharpenRadius 0.5..3; pointCurve (+Red/Green/Blue): [] or 2..19 ascending input/output pairs on 0..255; hslHue/hslSat/hslLum: eight values each on -100..100; red/orange/yellow/green/aqua/blue/purple/magenta; curveSplits: three strictly ascending percentages on 5..95; gradeShadows/Midtones/Highlights/Global: complete {hue 0..360, sat 0..100, lum -100..100}; vignetteStyle: highlightPriority, colorPriority or paintOverlay; seed: unsigned 32-bit\", \"layer.smartFilter.setParams\": \"index and radius (Gaussian) or Camera Raw parameters; nested Camera Raw groups replace that complete group\", \"layer.smartFilter.setVisible\": \"index and visible boolean\", \"layer.smartFilter.move\": \"index and to, zero-based existing filter slots; index and to must differ\", \"layer.smartFilter.disableFilterMask\": \"enabled: boolean, explicitly changes the existing smart-filter mask on the current Smart Object\", \"layer.smartFilter.deleteFilterMask\": \"no parameters; remove current Smart Object's smart-filter mask, with native undo\", \"edit.undo\": \"no parameters\"}",
+      "auto_exposure": "Choose the closest mean luma (1..254) from baseline and 1..5 EV candidates (-2..2). protect=[] or one [x,y,width,height] in document pixels. Saves a recovery checkpoint on success. Up to 8MP.",
+      "search_commands": "Search live PhotoCraft commands; conjunction of case-insensitive terms. Results are sorted by id. Engine metadata describes the current state, not execution evidence. Only wrapped commands may be sent to edit_and_observe, subject to its stricter checks.",
+      "describe_command": "Read a single engine command's raw parameter notation, current availability and supported adapter subset. Engine metadata describes the current state, not execution evidence. Only wrapped commands may be sent to edit_and_observe, subject to its stricter checks.",
+      "pause": "Freeze editing at a verified native snapshot. Waits for earlier requests.",
+      "handoff": "While paused, write an editable .pcraft copy for human editing. Save and close it before resume.",
+      "resume": "Reopen the frozen snapshot or saved handoff as a new observed revision.",
+      "cancel_handoff": "Return to the frozen snapshot without loading or deleting the handoff file.",
+      "list_checkpoints": "List verified native snapshots, active branch, and named fork heads.",
+      "compare_checkpoint": "Read-only comparison of the current observed document against any verified checkpoint; rejects dimension changes and supports 1:1 before/after crops and protected-region drift checks.",
+      "create_checkpoint": "Save and independently reopen the current observed native project.",
+      "restore_checkpoint": "Restore a verified snapshot as a new revision; save outgoing work first.",
+      "create_branch": "Fork the current observed state without changing the active branch.",
+      "switch_branch": "Save outgoing work, then reopen a named fork in a new revision.",
+      "list_documents": "List live document identities and paused state. Reinspect after restart."
+    }
+  },
+  "camera_raw_fields": {
+    "blacks": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "clarity": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "contrast": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "curveDarks": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "curveHighlights": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "curveLights": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "curveShadows": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "curveSplits": {
+      "kind": "curve_splits",
+      "count": 3,
+      "min": 5,
+      "max": 95
+    },
+    "dehaze": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "exposure": {
+      "kind": "scalar",
+      "min": -5,
+      "max": 5
+    },
+    "gradeBalance": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "gradeBlending": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "gradeGlobal": {
+      "kind": "color_wheel",
+      "keys": {
+        "hue": [
+          0,
+          360
+        ],
+        "sat": [
+          0,
+          100
+        ],
+        "lum": [
+          -100,
+          100
+        ]
+      }
+    },
+    "gradeHighlights": {
+      "kind": "color_wheel",
+      "keys": {
+        "hue": [
+          0,
+          360
+        ],
+        "sat": [
+          0,
+          100
+        ],
+        "lum": [
+          -100,
+          100
+        ]
+      }
+    },
+    "gradeMidtones": {
+      "kind": "color_wheel",
+      "keys": {
+        "hue": [
+          0,
+          360
+        ],
+        "sat": [
+          0,
+          100
+        ],
+        "lum": [
+          -100,
+          100
+        ]
+      }
+    },
+    "gradeShadows": {
+      "kind": "color_wheel",
+      "keys": {
+        "hue": [
+          0,
+          360
+        ],
+        "sat": [
+          0,
+          100
+        ],
+        "lum": [
+          -100,
+          100
+        ]
+      }
+    },
+    "grainAmount": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "grainRoughness": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "grainSize": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "highlights": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "hslHue": {
+      "kind": "hsl_mixer",
+      "bands": 8,
+      "min": -100,
+      "max": 100
+    },
+    "hslLum": {
+      "kind": "hsl_mixer",
+      "bands": 8,
+      "min": -100,
+      "max": 100
+    },
+    "hslSat": {
+      "kind": "hsl_mixer",
+      "bands": 8,
+      "min": -100,
+      "max": 100
+    },
+    "noiseColor": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "noiseColorDetail": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "noiseLuminance": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "noiseLuminanceDetail": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "pointCurve": {
+      "kind": "curve",
+      "points": "[] or 2..19 [x,y] pairs in 0..255"
+    },
+    "pointCurveBlue": {
+      "kind": "curve",
+      "points": "[] or 2..19 [x,y] pairs in 0..255"
+    },
+    "pointCurveGreen": {
+      "kind": "curve",
+      "points": "[] or 2..19 [x,y] pairs in 0..255"
+    },
+    "pointCurveRed": {
+      "kind": "curve",
+      "points": "[] or 2..19 [x,y] pairs in 0..255"
+    },
+    "saturation": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "seed": {
+      "kind": "uint32",
+      "min": 0,
+      "max": 4294967295
+    },
+    "shadows": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "sharpenAmount": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 150
+    },
+    "sharpenDetail": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "sharpenMasking": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "sharpenRadius": {
+      "kind": "scalar",
+      "min": 0.5,
+      "max": 3
+    },
+    "temperature": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "texture": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "tint": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "vibrance": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "vignetteAmount": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "vignetteFeather": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "vignetteHighlights": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "vignetteMidpoint": {
+      "kind": "scalar",
+      "min": 0,
+      "max": 100
+    },
+    "vignetteRoundness": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    },
+    "vignetteStyle": {
+      "kind": "enum",
+      "values": [
+        "highlightPriority",
+        "colorPriority",
+        "paintOverlay"
+      ]
+    },
+    "whites": {
+      "kind": "scalar",
+      "min": -100,
+      "max": 100
+    }
+  }
+}

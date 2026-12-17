@@ -19,6 +19,7 @@ from pathlib import Path
 
 from engine import Session, pixels
 from stdio import Rejected
+import vision
 
 
 _TOOLS = {
@@ -27,12 +28,14 @@ _TOOLS = {
     "resume": "Reopen the frozen snapshot or saved handoff as a new observed revision.",
     "cancel_handoff": "Return to the frozen snapshot without loading or deleting the handoff file.",
     "list_checkpoints": "List verified native snapshots, active branch, and named fork heads.",
+    "compare_checkpoint": "Read-only comparison of the current observed document against any verified checkpoint; rejects dimension changes and supports 1:1 before/after crops and protected-region drift checks.",
     "create_checkpoint": "Save and independently reopen the current observed native project.",
     "restore_checkpoint": "Restore a verified snapshot as a new revision; save outgoing work first.",
     "create_branch": "Fork the current observed state without changing the active branch.",
     "switch_branch": "Save outgoing work, then reopen a named fork in a new revision.",
 }
 NAMES = tuple(_TOOLS)
+READ_ONLY = frozenset(("list_checkpoints", "compare_checkpoint"))
 _BRANCH = re.compile(r"[\w-]{1,40}")
 _ID = re.compile(r"[a-f0-9]{32}")
 # The native undo stack, path, name and revision are intentionally not persisted.
@@ -41,18 +44,35 @@ _STATE = ("width", "height", "mode", "depth", "layers", "selectedLayers", "activ
 
 
 def definitions():
+    region = {k: {"type": "integer", "minimum": 0 if k in ("x", "y") else 1}
+              for k in ("x", "y", "width", "height")}
+    region_obj = {"type": "object", "properties": region,
+                  "required": ["x", "y", "width", "height"], "additionalProperties": False}
+    protected_item = {"type": "object",
+                      "properties": region | {"label": {"type": "string", "minLength": 1, "maxLength": 64}},
+                      "required": ["x", "y", "width", "height"], "additionalProperties": False}
     tools = []
     for name, description in _TOOLS.items():
         properties = {"document": {"type": "string"}, "revision": {"type": "integer"}}
-        if name != "list_checkpoints":
+        required = ["document", "revision"]
+        if name not in READ_ONLY:
             properties["request"] = {"type": "string", "minLength": 1, "maxLength": 128}
-        if name == "restore_checkpoint":
+            required.append("request")
+        if name in ("restore_checkpoint", "compare_checkpoint"):
             properties["checkpoint"] = {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+            required.append("checkpoint")
+        if name == "compare_checkpoint":
+            properties["region"] = region_obj
+            properties["protected_regions"] = {
+                "type": "array", "minItems": 1, "maxItems": vision.MAX_ANALYZE_REGIONS,
+                "items": protected_item,
+            }
         if name in ("create_branch", "switch_branch"):
             properties["branch"] = {"type": "string", "minLength": 1, "maxLength": 40}
+            required.append("branch")
         tools.append({"name": name, "description": description,
                       "inputSchema": {"type": "object", "properties": properties,
-                                      "required": list(properties), "additionalProperties": False}})
+                                      "required": required, "additionalProperties": False}})
     return tools
 
 
@@ -188,7 +208,7 @@ class Workflow:
                 alias.unlink(missing_ok=True)
             raise
 
-    def _candidate(self, editor, snap):
+    def _candidate_with_frame(self, editor, snap):
         candidate, state = self._open(editor, self._path(snap.token), snap.sha256)
         try:
             if _structure(state) != snap.structure:
@@ -200,10 +220,80 @@ class Workflow:
                    hashlib.sha256(actual.tobytes()).hexdigest() == snap.pixel_sha256,
                    "Reopened pixels differ")
             _check(candidate.call("doc.inspect") == state, "Candidate changed while rendering")
-            return candidate, state
+            return candidate, state, actual
         except BaseException:
             candidate.close()
             raise
+
+    def _candidate(self, editor, snap):
+        candidate, state, _ = self._candidate_with_frame(editor, snap)
+        return candidate, state
+
+    def _compare(self, editor, state, args):
+        snap = self.snapshots[args["checkpoint"]]
+        size = (state["width"], state["height"])
+        snap_size = (snap.structure["width"], snap.structure["height"])
+        _check(snap_size == size,
+               "Cannot compare pixels across dimension changes; checkpoint and current canvas sizes differ")
+        _check(snap.structure["mode"] == state["mode"] and snap.structure["depth"] == state["depth"],
+               "Cannot compare pixels across color mode or bit depth changes")
+        region = args.get("region")
+        protected = args.get("protected_regions")
+        # Validate optional ROI geometry before spawning a secondary engine process.
+        try:
+            if region is not None:
+                if not isinstance(region, dict) or set(region) != {"x", "y", "width", "height"}:
+                    raise ValueError("region must be an object with exact keys x, y, width, height")
+                vision._box(size, region["x"], region["y"], region["width"], region["height"])
+            if protected is not None:
+                vision._validate_regions(size, protected)
+        except ValueError as exc:
+            raise Rejected(str(exc)) from exc
+        candidate, cand_state, snap_frame = self._candidate_with_frame(editor, snap)
+        frames = []
+        try:
+            current_frame = editor.previous
+            overall = (vision.compare_versions(snap_frame, current_frame, document_size=size)
+                       if snap_frame.size == current_frame.size else None)
+            detail = {}
+            full_source = "full-resolution rendered PNG"
+            if region is not None or protected is not None:
+                if snap_frame.size == size and current_frame.size == size:
+                    detail, frames = vision.compare_regions(
+                        snap_frame, current_frame, document_size=size,
+                        region=region, protected_regions=protected)
+                else:
+                    full_source = "PhotoCraft doc.save PNG (1:1 checkpoint comparison)"
+                    native_cur = {**state, "revision": state["native_revision"]}
+                    with vision._full_size_frame(candidate, cand_state) as (before_full, _), \
+                            vision._full_size_frame(editor.engine, native_cur) as (after_full, _):
+                        detail, frames = vision.compare_regions(
+                            before_full, after_full, document_size=size,
+                            region=region, protected_regions=protected)
+                        if overall is None:
+                            overall = vision.compare_versions(
+                                before_full.convert("RGBA"), after_full.convert("RGBA"),
+                                document_size=size)
+            _check(editor.state() == state, "Live document changed during checkpoint comparison")
+        except ValueError as exc:
+            raise Rejected(str(exc)) from exc
+        finally:
+            candidate.close()
+        body = {
+            "document": editor.document,
+            "revision": state["revision"],
+            "checkpoint": snap.describe(),
+            "document_size": list(size),
+            "overall": overall,
+            "frames": ["checkpoint-before-1to1", "current-after-1to1"] if frames else [],
+        }
+        if "region" in detail:
+            detail["region"]["source"] = full_source
+            body["region"] = detail["region"]
+        if "protected_regions" in detail:
+            body["protected_regions"] = detail["protected_regions"]
+            body["protected_source"] = full_source
+        return {"content": [{"type": "text", "text": json.dumps(body)}, *frames]}
 
     def _capture(self, editor, state):
         source = editor.engine.dst / editor.engine_path
@@ -322,7 +412,8 @@ class Workflow:
 
     def _validate(self, editor, name, args):
         schema = next((t["inputSchema"] for t in definitions() if t["name"] == name), None)
-        _check(schema and isinstance(args, dict) and set(args) == set(schema["required"]),
+        _check(schema and isinstance(args, dict)
+               and set(schema["required"]) <= set(args) <= set(schema["properties"]),
                "Invalid workflow arguments")
         _check(args["document"] == editor.document, "Wrong document")
         _check(type(args["revision"]) is int, "Invalid revision")
@@ -372,6 +463,9 @@ class Workflow:
             return _reply(document=editor.document, revision=rev, active_branch=self.current,
                           paused=self.paused, handoff=self.handoff, branch_heads=self.branches,
                           checkpoints=[s.describe() for s in self.snapshots.values()])
+        if name == "compare_checkpoint":
+            _check(args["revision"] == rev, "Stale revision")
+            return self._compare(editor, state, args)
         request = args["request"]
         fingerprint = {"workflow_tool": name, **args}
         if request in editor.seen:

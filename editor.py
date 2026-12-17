@@ -96,6 +96,8 @@ def definitions():
     view = {"document": {"type": "string"}, "revision": {"type": "integer"}}
     region = {k: {"type": "integer", "minimum": 0 if k in ("x","y") else 1}
               for k in ("x", "y", "width", "height")}
+    region_item = {"type": "object", "properties": region | {"label": {"type": "string", "minLength": 1, "maxLength": 64}},
+                   "required": ["x", "y", "width", "height"], "additionalProperties": False}
     def observe_tool(name, description, props):
         return {"name": name, "description": description,
                 "inputSchema": {"type": "object", "properties": props,
@@ -106,6 +108,7 @@ def definitions():
         observe_tool("inspect_effective_mask", "Return layer mask coverage rendered by a separate native engine; excludes ancestors, filters, opacity and layer pixels.", view | region | {"layer": {"type": "integer"}}),
         observe_tool("inspect_effective_filter_mask", "Return 8-bit smart-filter-mask blend coverage, not the rendered filter result. This engine uses density but ignores the mask feather flag.", view | region | {"layer": {"type": "integer"}}),
         observe_tool("analyze_image", "Compute per-channel histograms and clipping on decoded current PNG pixels.", view),
+        observe_tool("analyze_region", "Compute RGB and luma statistics (mean, std, P05/P50/P95, near-endpoint clipping, local contrast) for 1..8 ROIs at native resolution; shares one export if preview is a proxy.", view | {"regions": {"type": "array", "minItems": 1, "maxItems": vision.MAX_ANALYZE_REGIONS, "items": region_item}}),
         observe_tool("compare_last_edit", "Compare actual pixels of the current render to its last observed predecessor.", view),
         observe_tool("list_history", "Return engine history for the current revision.", view),
         observe_tool("export_document", "Write a new PNG, pilot PSD or native Pcraft inside the private output folder; never overwrite.", view | {"name": {"type": "string"}}),
@@ -372,7 +375,10 @@ class Editor:
 
     def view(self, name, args):
         region = ("x", "y", "width", "height") if name in ("inspect_region","inspect_mask","inspect_effective_mask","inspect_effective_filter_mask") else ()
-        extra = {"label"} if name == "inspect_mask" else {"layer"} if name in ("inspect_effective_mask","inspect_effective_filter_mask") else set()
+        extra = ({"label"} if name == "inspect_mask"
+                 else {"layer"} if name in ("inspect_effective_mask","inspect_effective_filter_mask")
+                 else {"regions"} if name == "analyze_region"
+                 else set())
         require(isinstance(args, dict) and args.keys() == {"document", "revision", *region} | extra)
         require(args["document"] == self.document, "Wrong document")
         state = self.state()
@@ -409,6 +415,14 @@ class Editor:
                 frames.append(frame)
             elif name == "analyze_image":
                 data = vision.analyze_image(self.previous, document_size=size)
+            elif name == "analyze_region":
+                if self.previous.size == size:
+                    data = vision.analyze_region(self.previous, args["regions"], document_size=size)
+                    data["revision"] = rev
+                else:
+                    native = {**state, "revision": state["native_revision"]}
+                    data = vision.analyze_engine_regions(self.engine, native, args["regions"])
+                    data["revision"] = rev
             elif name == "compare_last_edit":
                 require(self.last_diff is not None, "No preceding same-size revision")
                 data = self.last_diff
@@ -479,7 +493,7 @@ class Editor:
             return self.workflow.call(self, name, args)
         if name in discovery.NAMES:
             return discovery.call(self.engine, name, args, ACTIONS)
-        if name in ("inspect_region", "inspect_mask", "inspect_effective_mask", "inspect_effective_filter_mask", "analyze_image", "compare_last_edit", "list_history"):
+        if name in ("inspect_region", "inspect_mask", "inspect_effective_mask", "inspect_effective_filter_mask", "analyze_image", "analyze_region", "compare_last_edit", "list_history"):
             return self.view(name, args)
         if name == "inspect_document" and args == {}:
             require(not self.workflow.paused, "Editor paused; resume the session before observing")

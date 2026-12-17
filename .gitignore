@@ -1,6 +1,7 @@
 # Local media, runtime state and upstream checkouts
 /local/
 /work/
+/book_pre/
 /data/
 /artifacts/
 /upstream/

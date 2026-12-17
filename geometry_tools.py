@@ -27,7 +27,7 @@ TURNS = {ROTATE + suffix: label for suffix, label in (
 NEW = "layer.new.layer"
 PROPS = "layer.setProps"
 SELECT = "layer.select"
-MODES = ("Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten")
+MODES = ("Normal", "Multiply", "Screen", "Overlay", "Soft Light", "Darken", "Lighten", "Color", "Luminosity")
 RESAMPLERS = ("nearest", "bilinear", "bicubic", "lanczos")
 # Adapter limits, not PhotoCraft's larger internal canvas limits. Avoid expanding
 # hidden surfaces by an unbounded factor on a previously cropped document.

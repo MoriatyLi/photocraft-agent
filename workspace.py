@@ -15,7 +15,7 @@ import workflow
 from engine import Session
 from stdio import Rejected, serve
 
-WRITES = (set(workflow.NAMES)-{"list_checkpoints"}) | {"edit_and_observe","auto_exposure"}
+WRITES = (set(workflow.NAMES) - set(workflow.READ_ONLY)) | {"edit_and_observe","auto_exposure"}
 LIMIT = 4
 
 

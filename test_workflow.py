@@ -45,11 +45,11 @@ class NativeWorkflow(unittest.TestCase):
 
     def act(self, name, **kwargs):
         args = self.args(**kwargs)
-        if name == "list_checkpoints":
+        if name in ("list_checkpoints", "compare_checkpoint"):
             args.pop("request")
         output = self.editor.call(name, args)
         meta, frames = decode(output)
-        if frames:
+        if frames and name != "compare_checkpoint":
             self.meta, self.images = meta, frames
         return meta
 
@@ -221,3 +221,45 @@ class NativeWorkflow(unittest.TestCase):
         self.assertIn("Do not retry", note["warnings"][0])
         self.assertEqual(reply, self.editor.call("create_checkpoint", args))
         self.assertEqual(len(self.act("list_checkpoints")["checkpoints"]), 1)
+
+    def test_compare_checkpoint_regions_protection_and_geometry_rejection(self):
+        base = self.act("create_checkpoint")
+        base_pixels = pixels(self.images[0])
+        # Edit only the top-left 64x64 patch via selection + curves adjustment layer.
+        self.edit(RECT, x=0, y=0, width=64, height=64)
+        self.edit(CURVES, points=[[0, 32], [128, 185], [255, 218]])
+        rev_before = self.meta["revision"]
+        reply = self.editor.call(
+            "compare_checkpoint",
+            {
+                "document": self.meta["document"],
+                "revision": rev_before,
+                "checkpoint": base["checkpoint"],
+                "region": {"x": 0, "y": 0, "width": 64, "height": 64},
+                "protected_regions": [
+                    {"label": "edited_zone", "x": 8, "y": 8, "width": 32, "height": 32},
+                    {"label": "protected_far_corner", "x": self.meta["width"] - 48, "y": self.meta["height"] - 48, "width": 48, "height": 48},
+                ],
+            },
+        )
+        note, frames = decode(reply)
+        # Strictly read-only: revision unchanged.
+        self.assertEqual(self.editor.state()["revision"], rev_before)
+        self.assertEqual(note["frames"], ["checkpoint-before-1to1", "current-after-1to1"])
+        self.assertEqual(len(frames), 2)
+        self.assertEqual(pixels(frames[0]).tobytes(), base_pixels.crop((0, 0, 64, 64)).tobytes())
+        self.assertEqual(pixels(frames[1]).tobytes(), pixels(self.images[0]).crop((0, 0, 64, 64)).tobytes())
+        self.assertGreater(note["overall"]["changed_pixels"], 0)
+        self.assertGreater(note["region"]["changed_pixels"], 0)
+        self.assertFalse(note["region"]["unchanged"])
+        edited, safe = note["protected_regions"]
+        self.assertEqual(edited["label"], "edited_zone")
+        self.assertGreater(edited["changed_pixels"], 0)
+        self.assertFalse(edited["unchanged"])
+        self.assertEqual(safe["label"], "protected_far_corner")
+        self.assertEqual(safe["changed_pixels"], 0)
+        self.assertTrue(safe["unchanged"])
+        # After cropping (canvas dimensions change), direct pixel comparison must be rejected.
+        self.edit("image.crop", x=0, y=0, width=self.meta["width"] - 16, height=self.meta["height"] - 16)
+        with self.assertRaisesRegex(Rejected, "dimension changes"):
+            self.act("compare_checkpoint", checkpoint=base["checkpoint"])

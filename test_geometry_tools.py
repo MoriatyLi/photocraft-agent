@@ -367,6 +367,49 @@ class NativeGeometry(unittest.TestCase):
         self.assertLess(faded.getpixel((5, 3))[3], 255)
         self.restore()
 
+    def test_soft_light_luminosity_and_color_blend_modes(self):
+        """Verify Soft Light, Luminosity and Color across color/gray patches, masks, reopen and undo."""
+        base = self.original
+        half_w = base.width // 2
+        inside = (max(0, half_w // 2), min(base.height - 1, 2))
+        outside = (min(base.width - 1, half_w + 2), min(base.height - 1, 2))
+        for mode in ("Soft Light", "Luminosity", "Color"):
+            state, _ = self.apply(g.NEW, name=f"bm_{mode}", mode=mode, opacity=0.75)
+            self.assertEqual(state["layers"][0]["blend"], mode)
+            self.e.execute("edit.fill", contents="color", color="#e06040")
+            self.e.execute("select.rect", x=0, y=0, width=half_w, height=base.height, antiAlias=False)
+            self.e.execute("layer.layerMask.revealSelection")
+            rendered = pixels(self.e.render())
+            self.assertNotEqual(rendered.getpixel(inside), base.getpixel(inside))
+            self.assertEqual(rendered.getpixel(outside), base.getpixel(outside))
+            fname = f"blend_{mode.replace(' ', '_')}.pcraft"
+            self.e.call("doc.save", path=fname)
+            with tempfile.TemporaryDirectory() as other, Session(CLI, other, "serve") as eng2:
+                (eng2.src / fname).write_bytes((self.e.dst / fname).read_bytes())
+                eng2.call("doc.open", path=fname)
+                self.assertEqual(eng2.call("doc.inspect")["layers"][0]["blend"], mode)
+                self.assertEqual(pixels(eng2.render()).tobytes(), rendered.tobytes())
+            self.apply(g.PROPS, blend="Normal")
+            self.e.execute("edit.undo")
+            self.assertEqual(pixels(self.e.render()).tobytes(), rendered.tobytes())
+            for _ in range(4):
+                self.e.execute("edit.undo")
+            self.assertEqual(pixels(self.e.render()), base)
+        # Verify 50% neutral gray Soft Light dodge/burn identity & directional shift
+        self.apply(g.NEW, name="dodge_burn", mode="Soft Light", opacity=1.0)
+        self.e.execute("edit.fill", contents="color", color="#808080")
+        mid = pixels(self.e.render())
+        self.assertEqual(mid.tobytes(), base.tobytes())
+        self.e.execute("edit.fill", contents="color", color="#c0c0c0")
+        bright = pixels(self.e.render())
+        self.e.execute("edit.fill", contents="color", color="#404040")
+        dark = pixels(self.e.render())
+        self.assertGreater(sum(bright.getpixel(inside)[:3]), sum(base.getpixel(inside)[:3]))
+        self.assertLess(sum(dark.getpixel(inside)[:3]), sum(base.getpixel(inside)[:3]))
+        for _ in range(4):
+            self.e.execute("edit.undo")
+        self.assertEqual(pixels(self.e.render()), base)
+
 
 if __name__ == "__main__":
     unittest.main()
