@@ -28,7 +28,7 @@ description: "PhotoCraft Agent 后期美学决策与全量受控工具指南。�
 |---|---|---|---|
 | **Mode A：只读评片** | 评价照片、分析问题、给后期方案、比较候选 | `inspect_document`、`inspect_region`、`inspect_mask`、`inspect_effective_mask`、`analyze_image`、`analyze_region`、`compare_checkpoint`、`list_history`、`list_checkpoints`、`search_commands`、`describe_command` | 任何编辑命令、`auto_exposure`、建分支、导出或改变文档内容 |
 | **Mode B：精确机械指令** | 裁 16:9、顺时针旋转 1.5°、缩放尺寸、去除指定污点、导出 PNG/PSD/Pcraft | 校验前置条件（如 `image.rotation.arbitrary` 要求扁平无蒙版像素栈并扩大画布）→ 执行指定动作 → 观察复核 | 擅自追加调色、提反差、去雾、锐化或构图延展 |
-| **Mode C：综合审美后期** | 修通透、做清晨/电影感氛围、自然人像精修、压天空保细节 | 观察诊断 → 填完**预视觉化意图卡** → `create_checkpoint` → 分阶段非破坏性调整 → 1:1 材质与保护区核验 → 分支 A/B 对比与止损 | 无像素证据连续叠加增强、破坏保护对象、跳过意图卡盲调滑杆 |
+| **Mode C：综合审美后期** | 修通透、做清晨/电影感氛围、自然人像精修、压天空保细节 | 观察诊断 → 填完**预视觉化意图卡**（含四边巡检与构图裁决）→ 必要时开构图分支实裁 A/B 竞评并定型 → `create_checkpoint`（调色基线）→ 分阶段非破坏性调整 → 1:1 材质与保护区核验 → 分支 A/B 对比与止损 | 无像素证据连续叠加增强、破坏保护对象、跳过意图卡盲调滑杆 |
 
 > **混合请求规则**（如“先顺时针旋转 1.5° 并裁为 16:9，再做自然通透调色”）：严格拆分为 **先 Mode B、后 Mode C**——几何定型并验证边界后，再 `create_checkpoint` 进入审美调色。
 
@@ -56,6 +56,10 @@ intent: <一句话创作意图与情绪基调>
 primary_subject: <第一视觉落点>
 secondary_subject: <次要支撑元素与层次>
 visual_path: <前景/次要元素 -> 主体 -> 收束>
+composition_decision:
+  border_audit: <逐边巡检上/下/左/右边缘与四角杂物、死空间、水平倾斜与主体占比>
+  action: <keep | straighten | crop | straighten+crop>
+  rationale: <为何保留原幅，或为何应试裁/拉直（含建议画幅或裁切方向）；若犹豫则开分支实裁看图 A/B 竞评>
 preserve:
   - <明确不可破坏的光线/色彩倾向/材质/细节，至少 2 项>
 avoid:
@@ -64,6 +68,8 @@ stop_when:
   - <缩略图整体视觉层级达标条件>
   - <1:1 inspect_region 材质/边缘/色带/保护区无异常条件>
 ```
+
+> **双阶段检查点与构图竞评规则**：除用户明确禁止裁切外，**二次构图与影调调整同等重要**——切勿因害怕 `compare_checkpoint` 拒绝跨尺寸逐像素比较而放弃合理裁切或拉直。标准做法是：① 先存 `original` 检查点；② 若四边存在明显废空间、干扰杂物、水平微斜或主体偏小，**直接开 `crop_try` 分支执行 `image.rotation.arbitrary` / `image.crop` 并看图与原幅 A/B 竞评**；③ 选定最终构图后再调用 `create_checkpoint` 建立**调色基线**，后续 `compare_checkpoint` 均锚定在该调色基线上核验调色与保护区。
 
 ---
 

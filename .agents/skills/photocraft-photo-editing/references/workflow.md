@@ -8,7 +8,7 @@
 |---|---|
 | **何时用** | 进入 Mode C 综合审美后期规划全流程；处理“先几何后调色”的混合请求（Mode B → Mode C）；需要设置检查点、开展分支 A/B 竞争或执行交付前终检时 |
 | **何时不用** | Mode A 只读评片（禁止任何写入、检查点或分支）；单纯 Mode B 机械指令（无需建多分支母版体系，校验前置条件执行并核验即可） |
-| **标准因果顺序** | ① 诊断与意图卡 → ② **几何定型**（扁平栈旋转/裁切）→ ③ `create_checkpoint` 冻结原点 → ④ **基础清污**（空白顶层）→ ⑤ **单通全局基线**（Smart Object + `filter.cameraRaw`）→ ⑥ **局部光影与分色精修**（蒙版调整层/WNTL 检查点/分支 A/B）→ ⑦ **末端降噪与锐化**（1:1 质检）→ ⑧ **主文件存点 → 交付分支缩放/输出锐化 → 五维终检 → `export_document`** |
+| **标准因果顺序** | ① 诊断、四边巡检与意图卡 → ② **原图存点 + 构图 A/B 实裁竞评与几何定型**（必要时 `create_branch` 试裁看图择优，定型后建调色基线检查点）→ ③ **基础清污**（空白顶层）→ ④ **单通全局基线**（Smart Object + `filter.cameraRaw`）→ ⑤ **局部光影与分色精修**（蒙版调整层/WNTL 检查点/分支 A/B）→ ⑥ **末端降噪与锐化**（1:1 质检 + `compare_checkpoint` 锚定调色基线）→ ⑦ **主文件存点 → 交付分支缩放/输出锐化 → 五维终检 → `export_document`** |
 | **多书交叉裁决** | ① **预视觉化 vs 后视觉化**：融合 Barnbaum 与 Margulis——开局必须先定意图卡与全局 5 问自测（防“玩具箱式盲调”），中段若发现新视觉潜能须用 `create_branch` 开独立分支安全探索，绝不在主栈上边拆边叠；② **70% 全局 / 30% 局部 vs 单通降量化**：李涛“全局七成、局部三成”与 Schewe“单通 `filter.cameraRaw` 降 8-bit 舍入损耗”完全互补，合并为“先单通全局基线、再蒙版局部精修”；③ **原图竞争与止损**：融合 Margulis WNTL 下注思维与现代校准 #6，原图永远保留在最终竞争席位；④ **动态范围边界**：明确拦截 Barnbaum 第 11 章 32-bit 多图 HDR 与 16-bit 宽容度假设（详见 [failure-modes.md](failure-modes.md)） |
 
 ## 标准化决策卡
@@ -48,8 +48,8 @@ capability_refs:
    - 高光或暗部（3/4 调）有哪些不可丢弃的精细材质？
    - 是否从一开始就需要局部蒙版（双光源、天空/肤色分离），防止全局调坏后再打补丁？
    - 画面边缘偏硬朗还是柔和渐变（预判末端锐化与保护策略）？
-3. **写明预视觉化意图卡**：锁定 `intent`、`primary_subject`、`secondary_subject`、`visual_path`、`preserve`、`avoid`、`stop_when`，逆向推演终点而非盲目试滑杆。
-4. **冻结原点检查点**：动手调色前调用 `create_checkpoint` 保存干净基准，确保原图全程可无损回退与竞争。
+3. **写明预视觉化意图卡（含必填 `composition_decision`）**：锁定 `intent`、`primary_subject`、`secondary_subject`、`visual_path`、`composition_decision`（四边巡检 + `keep | straighten | crop | straighten+crop` 裁决）、`preserve`、`avoid`、`stop_when`，逆向推演终点而非盲目试滑杆。
+4. **双阶段冻结检查点**：先调用 `create_checkpoint` 保存原图基线；若 `composition_decision` 判断裁切或拉直可能显著增强凝聚力，**先开构图分支实裁渲染看图对比**，择优定型后再调用 `create_checkpoint` 冻结**调色基线**（后续 `compare_checkpoint` 均对比此调色基线，绝不因忌惮跨尺寸拒绝而放弃更优构图）。
 
 ### 风险与典型失败
 - **玩具箱式盲调**：未先确立意图便连续拉动 `contrast`/`clarity`/`dehaze`/`saturation`，各步效果互相打架。
@@ -97,7 +97,7 @@ capability_refs:
 
 ### 操作顺序
 严格遵循因果依赖推进，严禁颠倒不可逆先后顺序：
-1. **阶段 1 · 几何定型**：先在扁平无蒙版无选区的像素栈执行 `image.rotation.arbitrary` 拉直与 `image.crop` 清除废边（否则建蒙版或调整层后无法执行任意角旋转，且裁切会改变全部坐标）。定型后调用 `create_checkpoint`。
+1. **阶段 1 · 构图 A/B 实裁竞评与几何定型**：在扁平无蒙版无选区的像素栈先存原图点；凡四边存在废空间、抢镜杂物、水平微斜或主体占比偏弱且用户未禁裁时，不应只凭脑补直接跳过，而应开构图分支实际执行 `image.rotation.arbitrary` / `image.crop` 后**看图与原幅 A/B 竞评**。择优定型后调用 `create_checkpoint` 固化**调色基线**（后续 `compare_checkpoint` 与保护区校验锚定于此）。
 2. **阶段 2 · 1:1 污点清理**：在全局调色前或空白顶层清理明显传感器灰尘与孤立杂点（`layer.new.layer` + `paint.spotHealing`），避免把调色后的局部偏色或锐化颗粒反复烤入修补区。
 3. **阶段 3 · 全局影调与色彩基线（约 70% 工作量）**：先解决最严重全局硬伤（白平衡、曝光骨架、温和黑白场与全局色彩基调），避免拿局部手段硬扛全局偏色。
 4. **阶段 4 · 局部光影引导与分色精修（约 30% 工作量）**：在全局稳定后，用羽化蒙版调整层解决天空/主体光比、局部塑光与保护区微调，不靠全局滑杆来回拉扯拯救局部。
